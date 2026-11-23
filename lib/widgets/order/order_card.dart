@@ -1,192 +1,89 @@
 import 'package:flutter/material.dart';
-import 'package:meet_my_app_buyer/models/order_model.dart';
-
+import 'package:intl/intl.dart';
+import 'package:meet_my_app_buyer/core/format.dart';
+import 'package:meet_my_app_buyer/models/buyer_order.dart';
+import 'package:meet_my_app_buyer/screens/order_detail_screen.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/network_image_box.dart';
+import 'package:meet_my_app_buyer/widgets/order/order_status_badge.dart';
 
 class OrderCard extends StatelessWidget {
+  final BuyerOrder order;
   const OrderCard({super.key, required this.order});
-
-  final OrderModel order;
-
-  Color _statusColor(String status) {
-    switch (status) {
-      case "Processing":
-        return Colors.orange;
-      case "Shipped":
-        return Colors.blue;
-      case "Delivered":
-        return Colors.green;
-      case "Cancelled":
-        return Colors.red;
-      default:
-        return Colors.grey;
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
+    final first = order.items.isEmpty ? null : order.items.first;
+    final more = order.items.length - 1;
+    final date = order.createdAt == null ? '' : DateFormat('d MMM yyyy').format(order.createdAt!);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Material(
         color: Colors.white,
-        border: Border.all(color: Colors.grey.shade300),
         borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Order number + status
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                "Order #${order.orderNumber}",
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13.5,
-                ),
-              ),
-              Text(
-                order.status.toUpperCase(),
-                style: TextStyle(
-                  color: _statusColor(order.status),
-                  fontWeight: FontWeight.bold,
-                  fontSize: 11,
-                ),
-              ),
-            ],
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => OrderDetailScreen(orderId: order.id, initial: order)),
           ),
-          const SizedBox(height: 6),
-
-          // Supplier name
-          Row(
-            children: [
-              Icon(
-                Icons.storefront_outlined,
-                size: 14,
-                color: Colors.grey.shade600,
-              ),
-              const SizedBox(width: 4),
-              Text(
-                order.supplierName,
-                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-
-          // Product row
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: order.imgUrl != null
-                    ? Image.network(
-                        order.imgUrl!,
-                        width: 55,
-                        height: 55,
-                        fit: BoxFit.cover,
-                      )
-                    : Container(
-                        width: 55,
-                        height: 55,
-                        color: Colors.grey.shade200,
-                        child: Icon(
-                          Icons.inventory_2_outlined,
-                          color: Colors.grey.shade500,
-                        ),
-                      ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFE8EAED)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      order.productName,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
+                    Expanded(
+                      child: Text(order.orderNumber,
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      "Qty: ${order.quantity}",
-                      style: TextStyle(
-                        color: Colors.grey.shade600,
-                        fontSize: 12,
-                      ),
-                    ),
+                    OrderStatusBadge(status: order.status),
                   ],
                 ),
-              ),
-              Text(
-                "৳${order.price.toStringAsFixed(0)}",
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  color: Colors.orange,
-                  fontSize: 13.5,
+                const SizedBox(height: 2),
+                Text(
+                  [order.seller?.displayName ?? 'Seller', if (date.isNotEmpty) date].join('  ·  '),
+                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368)),
                 ),
-              ),
-            ],
+                if (first != null) ...[
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: SizedBox(width: 48, height: 48, child: NetworkImageBox(url: first.imageUrl)),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(first.productName, maxLines: 1, overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                            Text(
+                              more > 0
+                                  ? '${formatQuantity(first.quantity, first.unit)}  ·  and $more more item${more == 1 ? '' : 's'}'
+                                  : formatQuantity(first.quantity, first.unit),
+                              style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368)),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(formatMoney(order.currency, order.total),
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppTheme.textPrimary)),
+                    ],
+                  ),
+                ],
+              ],
+            ),
           ),
-          const SizedBox(height: 12),
-
-          // Action buttons (status অনুযায়ী বদলায়)
-          _buildActionButtons(),
-        ],
+        ),
       ),
-    );
-  }
-
-  Widget _buildActionButtons() {
-    if (order.status == "Delivered") {
-      return Row(
-        children: [
-          Expanded(
-            child: OutlinedButton(
-              onPressed: () {},
-              child: const Text("View Details"),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: ElevatedButton(
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-              onPressed: () {},
-              child: const Text(
-                "Write Review",
-                style: TextStyle(color: Colors.white),
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    // Processing / Shipped
-    return Row(
-      children: [
-        Expanded(
-          child: OutlinedButton(
-            onPressed: () {},
-            child: const Text("Track Order"),
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-            onPressed: () {},
-            child: const Text(
-              "View Details",
-              style: TextStyle(color: Colors.white),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }

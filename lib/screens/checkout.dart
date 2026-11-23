@@ -1,7 +1,34 @@
-import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import '../providers/cart_provider.dart';
+import 'dart:async';
 
+import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/core/api/api_client.dart';
+import 'package:meet_my_app_buyer/core/format.dart';
+import 'package:meet_my_app_buyer/models/buyer_details.dart';
+import 'package:meet_my_app_buyer/models/cart_item_model.dart';
+import 'package:meet_my_app_buyer/models/cart_supplier_model.dart';
+import 'package:meet_my_app_buyer/providers/auth_provider.dart';
+import 'package:meet_my_app_buyer/providers/cart_provider.dart';
+import 'package:meet_my_app_buyer/providers/order_provider.dart';
+import 'package:meet_my_app_buyer/screens/order_placed_screen.dart';
+import 'package:meet_my_app_buyer/screens/product_detail_screen.dart' show StoreAvatar;
+import 'package:meet_my_app_buyer/services/order_service.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/network_image_box.dart';
+import 'package:provider/provider.dart';
+
+/// One seller's part of this checkout: a snapshot of the selected items.
+class _SellerGroup {
+  final CartSupplier supplier;
+  final List<CartItem> items;
+  final TextEditingController note = TextEditingController();
+
+  _SellerGroup(this.supplier, this.items);
+
+  String get currency => items.first.currency;
+  double get total => items.fold(0, (sum, i) => sum + i.subtotal);
+}
+
+/// Buyer details + one order per seller. Login is required to get here.
 class Checkout extends StatefulWidget {
   const Checkout({super.key});
 
@@ -10,356 +37,221 @@ class Checkout extends StatefulWidget {
 }
 
 class _CheckoutState extends State<Checkout> {
-  int _selectedPayment = 0;
-  bool _isPlacingOrder = false;
+  final _orders = OrderService();
+  final _formKey = GlobalKey<FormState>();
+  final _name = TextEditingController();
+  final _phone = TextEditingController();
+  final _company = TextEditingController();
+  final _address = TextEditingController();
 
-  final List<Map<String, dynamic>> _paymentMethods = [
-    {'icon': Icons.money, 'title': 'Cash on Delivery', 'sub': 'Pay in cash upon delivery'},
-  ];
+  late final List<_SellerGroup> _groups;
+  Timer? _checkoutDebounce;
+  bool _placing = false;
 
   @override
-  Widget build(BuildContext context) {
-    final cart = context.watch<CartProvider>();
-    double grandTotal = 0;
-    int totalItems = 0;
-    for (var supplier in cart.suppliers) {
-      for (var item in supplier.items) {
-        if (item.isSelected) {
-          grandTotal += item.subtotal;
-          totalItems += item.quantity;
+  void initState() {
+    super.initState();
+    final saved = context.read<AuthProvider>().buyerDetails;
+    _name.text = saved.name;
+    _phone.text = saved.phone;
+    _company.text = saved.company;
+    _address.text = saved.address;
+
+    _groups = [
+      for (final s in context.read<CartProvider>().suppliers)
+        if (s.selectedItems.isNotEmpty) _SellerGroup(s, s.selectedItems),
+    ];
+    _reportCheckouts();
+    for (final c in [_name, _phone, _company]) {
+      c.addListener(_onDetailsChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    _checkoutDebounce?.cancel();
+    for (final c in [_name, _phone, _company, _address]) {
+      c.dispose();
+    }
+    for (final g in _groups) {
+      g.note.dispose();
+    }
+    super.dispose();
+  }
+
+  BuyerDetails get _details => BuyerDetails(
+        name: _name.text,
+        phone: _phone.text,
+        company: _company.text,
+        address: _address.text,
+      );
+
+  /// Lets each seller see the started checkout. Never blocks the buyer.
+  void _reportCheckouts() {
+    final buyer = _details;
+    for (final g in _groups) {
+      unawaited(_orders.startCheckout(sellerId: g.supplier.id, items: g.items, buyer: buyer));
+    }
+  }
+
+  void _onDetailsChanged() {
+    _checkoutDebounce?.cancel();
+    _checkoutDebounce = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_placing) _reportCheckouts();
+    });
+  }
+
+  Future<void> _placeOrders() async {
+    if (_placing || !_formKey.currentState!.validate()) return;
+    FocusScope.of(context).unfocus();
+    _checkoutDebounce?.cancel();
+    setState(() => _placing = true);
+
+    final buyer = _details;
+    final auth = context.read<AuthProvider>();
+    final cart = context.read<CartProvider>();
+    final orderList = context.read<OrderProvider>();
+
+    // Remember the details for next time; failure here must not block ordering.
+    unawaited(auth.saveBuyerDetails(buyer));
+
+    final results = <OrderResult>[];
+    for (final g in _groups) {
+      try {
+        final order = await _orders.placeOrder(
+          sellerId: g.supplier.id,
+          buyer: buyer,
+          items: g.items,
+          note: g.note.text,
+        );
+        results.add(OrderResult.placed(g.supplier.name, order));
+        orderList.upsert(order);
+        for (final item in g.items) {
+          cart.removeItem(g.supplier.id, item.id);
         }
+      } on ApiException catch (e) {
+        results.add(OrderResult.failed(g.supplier.name, _failureMessage(e)));
+        // Signed out (expired session): no point trying the other sellers.
+        if (e.isUnauthorized) break;
+      } catch (e) {
+        results.add(OrderResult.failed(g.supplier.name, e.toString()));
       }
     }
 
-    return Scaffold(
-      backgroundColor: const Color(0xFFF5F5F5),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFFFFD400),
-        elevation: 0,
-        title: const Text(
-          'Checkout',
-          style: TextStyle(
-            color: Colors.black87,
-            fontWeight: FontWeight.bold,
-            fontSize: 18,
+    if (!mounted) return;
+    setState(() => _placing = false);
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => OrderPlacedScreen(results: results)),
+    );
+  }
+
+  String _failureMessage(ApiException e) {
+    if (e.statusCode == null) {
+      // Network problem: the order may or may not have reached the server.
+      return '${e.message} Check My Orders before trying again, so you do not order twice.';
+    }
+    if (e.isUnauthorized) return 'Your login expired. Log in again and retry from your cart.';
+    return e.message;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_groups.isEmpty) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Checkout')),
+        body: const Center(child: Text('No items selected.')),
+      );
+    }
+
+    return PopScope(
+      canPop: !_placing,
+      child: Scaffold(
+        backgroundColor: AppTheme.scaffoldBackground,
+        appBar: AppBar(
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.white,
+          title: const Text('Checkout', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        ),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            children: [
+              _Section(
+                title: 'Your details',
+                child: Column(
+                  children: [
+                    _Field(controller: _name, label: 'Full name', required: true, maxLength: 120,
+                        autofill: AutofillHints.name),
+                    _Field(controller: _phone, label: 'Phone', required: true, maxLength: 30,
+                        keyboard: TextInputType.phone, autofill: AutofillHints.telephoneNumber),
+                    _Field(controller: _company, label: 'Company (optional)', maxLength: 120,
+                        autofill: AutofillHints.organizationName),
+                    _Field(controller: _address, label: 'Delivery address', required: true, maxLength: 300,
+                        maxLines: 3, autofill: AutofillHints.fullStreetAddress),
+                  ],
+                ),
+              ),
+              for (final g in _groups) _SellerOrderCard(group: g, enabled: !_placing),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Text(
+                  'Payment is arranged directly with the seller. Each seller reviews your order, '
+                  'confirms the price and sets the delivery charge before accepting it.',
+                  style: TextStyle(fontSize: 12.5, height: 1.45, color: Color(0xFF5F6368)),
+                ),
+              ),
+            ],
           ),
         ),
-        iconTheme: const IconThemeData(color: Colors.black87),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Delivery Address
-                  _SectionCard(
-                    title: 'Delivery Address',
-                    trailing: TextButton(
-                      onPressed: () {},
-                      child: const Text('Change', style: TextStyle(color: Color(0xFFB8860B))),
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFFFF3D6),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: const Icon(Icons.location_on_outlined, color: Color(0xFFB8860B)),
-                        ),
-                        const SizedBox(width: 12),
-                        const Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Global Trade HQ',
-                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                              SizedBox(height: 2),
-                              Text('42 Shaheed Nagar, Rajshahi-6000\nBangladesh',
-                                  style: TextStyle(color: Colors.black54, fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // Order Summary
-                  _SectionCard(
-                    title: 'Order Summary ($totalItems items)',
-                    child: Column(
-                      children: [
-                        for (var supplier in cart.suppliers)
-                          for (var item in supplier.items)
-                            if (item.isSelected)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 50,
-                                      height: 50,
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.shade200,
-                                        borderRadius: BorderRadius.circular(8),
-                                      ),
-                                      child: const Icon(Icons.inventory_2_outlined,
-                                          color: Colors.grey),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
-                                        children: [
-                                          Text(item.name,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w600)),
-                                          Text('Qty: ${item.quantity}',
-                                              style: const TextStyle(
-                                                  color: Colors.black45, fontSize: 12)),
-                                        ],
-                                      ),
-                                    ),
-                                    Text(
-                                      'Tk ${item.subtotal.toStringAsFixed(0)}',
-                                      style: const TextStyle(
-                                          fontWeight: FontWeight.bold, fontSize: 14),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                      ],
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // Payment Method
-                  _SectionCard(
-                    title: 'Payment Method',
-                    child: Column(
-                      children: List.generate(_paymentMethods.length, (index) {
-                        final method = _paymentMethods[index];
-                        final isSelected = _selectedPayment == index;
-                        return GestureDetector(
-                          onTap: () => setState(() => _selectedPayment = index),
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: isSelected
-                                  ? const Color(0xFFFFF8E1)
-                                  : Colors.white,
-                              border: Border.all(
-                                color: isSelected
-                                    ? const Color(0xFFFFD700)
-                                    : Colors.grey.shade200,
-                                width: isSelected ? 2 : 1,
-                              ),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Row(
-                              children: [
-                                Icon(method['icon'] as IconData,
-                                    color: isSelected
-                                        ? const Color(0xFFB8860B)
-                                        : Colors.grey,
-                                    size: 22),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(method['title'] as String,
-                                          style: TextStyle(
-                                            fontWeight: FontWeight.w600,
-                                            fontSize: 14,
-                                            color: isSelected
-                                                ? Colors.black87
-                                                : Colors.black54,
-                                          )),
-                                      Text(method['sub'] as String,
-                                          style: const TextStyle(
-                                              fontSize: 12, color: Colors.black38)),
-                                    ],
-                                  ),
-                                ),
-                                Radio<int>(
-                                  value: index,
-                                  groupValue: _selectedPayment,
-                                  onChanged: (v) => setState(() => _selectedPayment = v!),
-                                  activeColor: const Color(0xFFB8860B),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                    ),
-                  ),
-
-                  const SizedBox(height: 12),
-
-                  // Price Breakdown
-                  _SectionCard(
-                    title: 'Price Breakdown',
-                    child: Column(
-                      children: [
-                        _PriceRow(label: 'Subtotal ($totalItems items)',
-                            value: 'Tk ${grandTotal.toStringAsFixed(0)}'),
-                        const _PriceRow(label: 'Shipping', value: 'Free'),
-                        const _PriceRow(label: 'Coupon Discount', value: '— Tk 0'),
-                        const Divider(height: 20),
-                        _PriceRow(
-                          label: 'Total',
-                          value: 'Tk ${grandTotal.toStringAsFixed(0)}',
-                          isBold: true,
-                          valueColor: const Color(0xFFB8860B),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 80),
-                ],
-              ),
-            ),
-          ),
-
-          // Place Order Button
-          Container(
-            padding: EdgeInsets.fromLTRB(
-                16, 12, 16, 12 + MediaQuery.of(context).padding.bottom),
-            decoration: BoxDecoration(
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+            decoration: const BoxDecoration(
               color: Colors.white,
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.08),
-                  blurRadius: 10,
-                  offset: const Offset(0, -3),
-                ),
-              ],
+              border: Border(top: BorderSide(color: Color(0xFFE8EAED))),
             ),
             child: SizedBox(
-              width: double.infinity,
+              height: 48,
               child: ElevatedButton(
-                onPressed: _isPlacingOrder
-                    ? null
-                    : () async {
-                        setState(() => _isPlacingOrder = true);
-                        await Future.delayed(const Duration(seconds: 1));
-                        if (context.mounted) {
-                          showDialog(
-                            context: context,
-                            builder: (_) => AlertDialog(
-                              shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(16)),
-                              title: const Icon(Icons.check_circle_rounded,
-                                  color: Colors.green, size: 56),
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Text('Order Placed!',
-                                      style: TextStyle(
-                                          fontSize: 20,
-                                          fontWeight: FontWeight.bold),
-                                      textAlign: TextAlign.center),
-                                  const SizedBox(height: 8),
-                                  Text(
-                                      'Your order of Tk ${grandTotal.toStringAsFixed(0)} has been confirmed.',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                          color: Colors.black54, fontSize: 14)),
-                                ],
-                              ),
-                              actionsAlignment: MainAxisAlignment.center,
-                              actions: [
-                                ElevatedButton(
-                                  style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFFFD700),
-                                      foregroundColor: Colors.black,
-                                      shape: RoundedRectangleBorder(
-                                          borderRadius:
-                                              BorderRadius.circular(8))),
-                                  onPressed: () {
-                                    Navigator.pop(context); // Close dialog
-                                    Navigator.pop(context); // Pop checkout
-                                    Navigator.pop(context); // Pop cart?
-                                  },
-                                  child: const Text('Back to Home'),
-                                ),
-                              ],
-                            ),
-                          );
-                          setState(() => _isPlacingOrder = false);
-                        }
-                      },
+                onPressed: _placing ? null : _placeOrders,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFFFD700),
-                  foregroundColor: Colors.black,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12)),
+                  backgroundColor: AppTheme.primaryGold,
+                  foregroundColor: AppTheme.textPrimary,
                   elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                 ),
-                child: _isPlacingOrder
-                    ? const SizedBox(
-                        height: 20,
-                        width: 20,
-                        child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.black))
+                child: _placing
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
                     : Text(
-                        'Place Order · Tk ${grandTotal.toStringAsFixed(0)}',
-                        style: const TextStyle(
-                            fontWeight: FontWeight.bold, fontSize: 16),
+                        _groups.length == 1 ? 'Place order' : 'Place ${_groups.length} orders',
+                        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                       ),
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _SectionCard extends StatelessWidget {
+class _Section extends StatelessWidget {
   final String title;
   final Widget child;
-  final Widget? trailing;
-
-  const _SectionCard({required this.title, required this.child, this.trailing});
+  const _Section({required this.title, required this.child});
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
+      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(title,
-                  style: const TextStyle(
-                      fontWeight: FontWeight.bold, fontSize: 15)),
-              ?trailing,
-            ],
-          ),
+          Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
           const SizedBox(height: 12),
           child,
         ],
@@ -368,38 +260,142 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
-class _PriceRow extends StatelessWidget {
+class _Field extends StatelessWidget {
+  final TextEditingController controller;
   final String label;
-  final String value;
-  final bool isBold;
-  final Color? valueColor;
+  final bool required;
+  final int maxLength;
+  final int maxLines;
+  final TextInputType? keyboard;
+  final String? autofill;
 
-  const _PriceRow({
+  const _Field({
+    required this.controller,
     required this.label,
-    required this.value,
-    this.isBold = false,
-    this.valueColor,
+    required this.maxLength,
+    this.required = false,
+    this.maxLines = 1,
+    this.keyboard,
+    this.autofill,
   });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextFormField(
+        controller: controller,
+        maxLength: maxLength,
+        maxLines: maxLines,
+        minLines: 1,
+        keyboardType: maxLines > 1 ? TextInputType.multiline : keyboard,
+        autofillHints: autofill == null ? null : [autofill!],
+        decoration: InputDecoration(
+          labelText: label,
+          counterText: '',
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+          isDense: true,
+        ),
+        validator: required ? (v) => (v ?? '').trim().isEmpty ? 'Required' : null : null,
+      ),
+    );
+  }
+}
+
+class _SellerOrderCard extends StatelessWidget {
+  final _SellerGroup group;
+  final bool enabled;
+  const _SellerOrderCard({required this.group, required this.enabled});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = group.supplier;
+    return Container(
+      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: 14,
-                  color: isBold ? Colors.black87 : Colors.black54,
-                  fontWeight:
-                      isBold ? FontWeight.bold : FontWeight.normal)),
-          Text(value,
-              style: TextStyle(
-                  fontSize: 14,
-                  fontWeight:
-                      isBold ? FontWeight.bold : FontWeight.w500,
-                  color: valueColor ?? Colors.black87)),
+          Row(
+            children: [
+              StoreAvatar(name: s.name, logoUrl: s.logoUrl, size: 28),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text('Order from ${s.name}',
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (final item in group.items)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox(width: 48, height: 48, child: NetworkImageBox(url: item.imageUrl)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                        Text(
+                          [
+                            if (item.variantLabel != null) item.variantLabel!,
+                            '${formatQuantity(item.quantity, item.unit)} x ${formatMoney(item.currency, item.unitPrice)}',
+                          ].join('  ·  '),
+                          style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368)),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(formatMoney(item.currency, item.subtotal),
+                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+                ],
+              ),
+            ),
+          const Divider(height: 20),
+          _row('Items', formatMoney(group.currency, group.total)),
+          _row('Delivery charge', 'Set by the seller'),
+          _row('Estimated total', formatMoney(group.currency, group.total), bold: true),
+          const SizedBox(height: 10),
+          TextField(
+            controller: group.note,
+            enabled: enabled,
+            maxLength: 1000,
+            maxLines: 3,
+            minLines: 1,
+            decoration: InputDecoration(
+              labelText: 'Note to seller (optional)',
+              counterText: '',
+              isDense: true,
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(String label, String value, {bool bold = false}) {
+    final style = TextStyle(
+      fontSize: bold ? 14.5 : 13.5,
+      fontWeight: bold ? FontWeight.w800 : FontWeight.normal,
+      color: bold ? AppTheme.textPrimary : const Color(0xFF3C4043),
+    );
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Expanded(child: Text(label, style: style)),
+          Text(value, style: style),
         ],
       ),
     );

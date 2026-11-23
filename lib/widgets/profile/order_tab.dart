@@ -1,23 +1,131 @@
 import 'package:flutter/material.dart';
-import 'package:meet_my_app_buyer/data/dummy_data.dart';
-import 'package:meet_my_app_buyer/widgets/order/filter_chips.dart';
+import 'package:meet_my_app_buyer/providers/auth_provider.dart';
+import 'package:meet_my_app_buyer/providers/order_provider.dart';
+import 'package:meet_my_app_buyer/screens/auth/login_screen.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
 import 'package:meet_my_app_buyer/widgets/order/order_card.dart';
-import 'package:meet_my_app_buyer/widgets/order/stats_bar.dart';
-// jekhane dummyOrders ache
+import 'package:provider/provider.dart';
 
-class OrderTab extends StatelessWidget {
+/// My Orders, inside the Profile tab. Needs login.
+class OrderTab extends StatefulWidget {
   const OrderTab({super.key});
 
   @override
+  State<OrderTab> createState() => _OrderTabState();
+}
+
+class _OrderTabState extends State<OrderTab> {
+  OrderFilter _filter = OrderFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) context.read<OrderProvider>().ensureLoaded();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final signedIn = context.watch<AuthProvider>().isSignedIn;
+    if (!signedIn) return _LoginPrompt();
+
+    final provider = context.watch<OrderProvider>();
+    // The user may have just logged in on this tab.
+    if (!provider.hasLoaded && !provider.isLoading && provider.error == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) context.read<OrderProvider>().ensureLoaded();
+      });
+    }
+    final shown = provider.orders.where(_filter.matches).toList();
+
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const OrderStatsBar(),
-        const SizedBox(height: 16),
-        const OrderFilterChips(),
-        const SizedBox(height: 16),
-        ...dummyOrders.map((order) => OrderCard(order: order)),
+        SizedBox(
+          height: 40,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            children: [
+              for (final f in OrderFilter.values)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(f.label),
+                    selected: _filter == f,
+                    onSelected: (_) => setState(() => _filter = f),
+                    showCheckmark: false,
+                    selectedColor: const Color(0xFFFFF4C2),
+                    backgroundColor: Colors.white,
+                    side: BorderSide(color: _filter == f ? AppTheme.secondaryGold : const Color(0xFFDADCE0)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (!provider.hasLoaded && provider.isLoading)
+          const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+        else if (shown.isEmpty && provider.error == null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 40),
+            child: Text(
+              provider.orders.isEmpty ? 'You have not placed any orders yet.' : 'No ${_filter.label.toLowerCase()} orders.',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Color(0xFF5F6368)),
+            ),
+          )
+        else
+          for (final o in shown) OrderCard(key: ValueKey(o.id), order: o),
+        if (provider.error != null)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Column(
+              children: [
+                Text(provider.error!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF5F6368))),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: provider.hasLoaded ? provider.loadMore : provider.refresh,
+                  child: const Text('Try again'),
+                ),
+              ],
+            ),
+          )
+        else if (provider.hasLoaded && provider.hasMore)
+          Center(
+            child: provider.isLoading
+                ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator())
+                : TextButton(
+                    onPressed: provider.loadMore,
+                    style: TextButton.styleFrom(foregroundColor: AppTheme.secondaryGold),
+                    child: const Text('Load more orders', style: TextStyle(fontWeight: FontWeight.w600)),
+                  ),
+          ),
       ],
+    );
+  }
+}
+
+class _LoginPrompt extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 40),
+      child: Column(
+        children: [
+          const Text('Log in to see your orders.', style: TextStyle(color: Color(0xFF5F6368))),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: () => requireLogin(context),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.primaryGold,
+              foregroundColor: AppTheme.textPrimary,
+              elevation: 0,
+            ),
+            child: const Text('Log in', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,747 +1,280 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
-import 'package:meet_my_app_buyer/models/product_card_model.dart';
-import 'package:meet_my_app_buyer/models/variation_model.dart';
+import 'package:flutter/services.dart';
+import 'package:meet_my_app_buyer/core/format.dart';
+import 'package:meet_my_app_buyer/models/product.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/network_image_box.dart';
 
-// ---------------------------------------------------------------------------
-// FINAL VERSION - tomar age-r code base dhore, ekta bug fix kora hoyeche +
-// kichu chotto polish. Baki shob logic tomar original design onujayi.
-//
-// FIX: currentTier-er orElse "first" theke "last" kora hoyeche.
-//   Karon: jodi quantity shobcheye boro tier-er range o pero jay
-//   (jemon tier list-e "50+ pcs" upper bound thake na, kintu tumi
-//   MOQ/stock onujayi arektu boro quantity dile), matches() shob tier-e
-//   fail korte pare. Tokhon "first" dile shobcheye kom-quantity/beshi-price
-//   wala tier dekhabe (ULTA result). "last" dile shobcheye boro-quantity
-//   wala tier (shadharonoto sob theke kom price) dekhabe, ja actual
-//   business logic-er sathe match kore.
-//
-// HOW TO OPEN (product details page-e Buy Now / Add to Cart button-e):
-//
-//   showModalBottomSheet(
-//     context: context,
-//     isScrollControlled: true,
-//     backgroundColor: Colors.transparent,
-//     builder: (_) => ProductBottomSheet(
-//       product: myProductCardModel,
-//       onAddToCart: (result) { ... },
-//       onConfirmOrder: (result) { ... },
-//     ),
-//   );
-// ---------------------------------------------------------------------------
-
-class ProductSelectionResult {
-  final ProductCardModel product;
-  final Map<String, VariationOption>
-  selectedOptions; // group name -> chosen option
-  final double qty;
-  final double pricePerUnit;
-  final double total;
-
-  ProductSelectionResult({
-    required this.product,
-    required this.selectedOptions,
-    required this.qty,
-    required this.pricePerUnit,
-    required this.total,
-  });
+/// What the buyer picked in the order sheet.
+class ProductOrderChoice {
+  final ProductVariant? variant;
+  final int quantity;
+  const ProductOrderChoice({required this.variant, required this.quantity});
 }
 
-class ProductBottomSheet extends StatefulWidget {
-  final ProductCardModel product;
-  final ValueChanged<ProductSelectionResult>? onAddToCart;
-  final ValueChanged<ProductSelectionResult>? onConfirmOrder;
+/// Lets the buyer choose a variation (if any) and a quantity (at least the
+/// MOQ). Returns null if dismissed.
+Future<ProductOrderChoice?> showProductOrderSheet(
+  BuildContext context, {
+  required ProductDetail product,
+  required String confirmLabel,
+}) {
+  return showModalBottomSheet<ProductOrderChoice>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+    builder: (_) => _ProductOrderSheet(product: product, confirmLabel: confirmLabel),
+  );
+}
 
-  const ProductBottomSheet({
-    super.key,
-    required this.product,
-    this.onAddToCart,
-    this.onConfirmOrder,
-  });
+class _ProductOrderSheet extends StatefulWidget {
+  final ProductDetail product;
+  final String confirmLabel;
+  const _ProductOrderSheet({required this.product, required this.confirmLabel});
 
   @override
-  State<ProductBottomSheet> createState() => _ProductBottomSheetState();
+  State<_ProductOrderSheet> createState() => _ProductOrderSheetState();
 }
 
-class _ProductBottomSheetState extends State<ProductBottomSheet> {
-  static const Color orange = Color(0xFFF5821F);
-  static const Color orangeLight = Color(0xFFFFF3E5);
-  static const Color orangeBorder = Color(0xFFF3D9A8);
+class _ProductOrderSheetState extends State<_ProductOrderSheet> {
+  late final TextEditingController _qtyCtrl;
+  final Map<String, String> _selection = {};
+  late int _quantity;
 
-  late double qty;
-  final Map<String, VariationOption> selected = {};
-
-  ProductCardModel get product => widget.product;
+  ProductDetail get product => widget.product;
+  int get _moq => product.summary.moq;
 
   @override
   void initState() {
     super.initState();
-    qty = product.MOQ;
-    for (final group in product.variations) {
-      if (group.options.isNotEmpty) {
-        // out-of-stock na hoile prothom option default select
-        selected[group.name] = group.options.firstWhere(
-          (o) => o.stock > 0,
-          orElse: () => group.options.first,
-        );
-      }
-    }
+    _quantity = _moq;
+    _qtyCtrl = TextEditingController(text: '$_quantity');
+    final initial = product.defaultVariant;
+    if (initial != null) _selection.addAll(initial.attributes);
   }
 
-  // ---- price tier logic --------------------------------------------------
-
-  bool get hasTiers => product.priceTiers.isNotEmpty;
-
-  PriceTier? get currentTier {
-    if (!hasTiers) return null;
-    return product.priceTiers.firstWhere(
-      (t) => t.matches(qty),
-      orElse: () => product.priceTiers.last, // FIX: first -> last
-    );
+  @override
+  void dispose() {
+    _qtyCtrl.dispose();
+    super.dispose();
   }
 
-  double get basePrice => currentTier?.price ?? product.currentPrice;
+  ProductVariant? get _variant => product.hasVariants ? product.variantMatching(_selection) : null;
 
-  double get variationDelta =>
-      selected.values.fold(0.0, (sum, opt) => sum + (opt.priceDelta ?? 0));
-
-  double get pricePerUnit => basePrice + variationDelta;
-
-  double get total => pricePerUnit * qty;
-
-  double get saved {
-    if (hasTiers) {
-      final base = product.priceTiers.first.price;
-      final diff = (base - basePrice) * qty;
-      return diff > 0 ? diff : 0;
-    }
-    final diff = (product.originalPrice - product.currentPrice) * qty;
-    return diff > 0 ? diff : 0;
-  }
-
-  // ---- stock: min stock among currently selected options ------------------
-
-  double get effectiveStock {
-    if (selected.isEmpty) return double.infinity;
-    final stocks = selected.values.map((o) => o.stock).where((s) => s > 0);
-    if (stocks.isEmpty) return double.infinity;
-    return stocks.reduce((a, b) => a < b ? a : b).toDouble();
-  }
-
-  String fmt(num n) => NumberFormat.decimalPattern('en_IN').format(n);
-
-  void changeQty(double delta) {
+  void _select(String type, String value) {
     setState(() {
-      final maxQty = effectiveStock;
-      qty = (qty + delta).clamp(
-        product.MOQ,
-        maxQty.isFinite ? maxQty : double.infinity,
-      );
+      _selection[type] = value;
+      if (product.variantMatching(_selection) == null) {
+        // Jump to an existing combination that has this value.
+        final match = product.variants.where((v) => v.attributes[type] == value).firstOrNull;
+        if (match != null) {
+          _selection
+            ..clear()
+            ..addAll(match.attributes);
+        }
+      }
     });
   }
 
-  ProductSelectionResult _buildResult() => ProductSelectionResult(
-    product: product,
-    selectedOptions: Map.from(selected),
-    qty: qty,
-    pricePerUnit: pricePerUnit,
-    total: total,
-  );
+  void _setQuantity(int q, {bool updateField = true}) {
+    setState(() => _quantity = q);
+    if (updateField) {
+      _qtyCtrl.text = '$q';
+      _qtyCtrl.selection = TextSelection.collapsed(offset: _qtyCtrl.text.length);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    return DraggableScrollableSheet(
-      initialChildSize: 0.85,
-      minChildSize: 0.5,
-      maxChildSize: 0.95,
-      expand: false,
-      builder: (context, scrollController) {
-        return Container(
-          decoration: const BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-          ),
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade300,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                  children: [
-                    _buildHeader(context),
-                    const SizedBox(height: 18),
-                    _buildPriceBanner(),
-                    if (product.variations.isNotEmpty)
-                      for (final group in product.variations) ...[
-                        const SizedBox(height: 20),
-                        _buildVariationSection(group),
-                      ],
-                    const SizedBox(height: 20),
-                    _buildQuantitySection(),
-                    const SizedBox(height: 12),
-                  ],
-                ),
-              ),
-              _buildFooter(context),
-            ],
-          ),
-        );
-      },
-    );
-  }
+    final p = product.summary;
+    final variant = _variant;
+    final unitPrice = product.unitPrice(variant: variant, quantity: _quantity);
+    final validQty = _quantity >= _moq;
+    final canConfirm = validQty && unitPrice != null && (!product.hasVariants || variant != null);
+    final image = variant?.imageUrl ?? p.imageUrl;
 
-  Widget _buildHeader(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          width: 48,
-          height: 48,
-          decoration: BoxDecoration(
-            color: Colors.grey.shade100,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: product.imageUrl.isNotEmpty
-              ? Image.network(
-                  product.imageUrl,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.image_not_supported,
-                    color: Colors.grey,
-                    size: 22,
-                  ),
-                )
-              : const Icon(
-                  Icons.inventory_2_outlined,
-                  color: Colors.grey,
-                  size: 24,
-                ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                product.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.black87,
-                ),
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      product.company,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Colors.grey.shade600,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  const Icon(Icons.verified, size: 13, color: Colors.green),
-                ],
-              ),
-            ],
-          ),
-        ),
-        GestureDetector(
-          onTap: () => Navigator.of(context).pop(),
-          child: Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: Colors.grey.shade100,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.close, size: 16, color: Colors.black54),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPriceBanner() {
-    final showRibbon = product.discountPercent > 0;
-
-    return Stack(
-      clipBehavior: Clip.none,
-      alignment: Alignment.topCenter,
-      children: [
-        Container(
-          margin: EdgeInsets.only(top: showRibbon ? 14 : 0),
-          decoration: BoxDecoration(
-            color: orangeLight,
-            border: Border.all(color: orangeBorder),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (showRibbon) const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                child: hasTiers ? _buildTierRow() : _buildSimplePrice(),
-              ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: orangeBorder)),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.local_shipping_outlined,
-                      size: 13,
-                      color: Colors.grey.shade600,
-                    ),
-                    const SizedBox(width: 5),
-                    Text(
-                      'FOB Dhaka · Lead time: 7-10 days',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (showRibbon)
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE53935),
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(0.12),
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: const Text(
-              'LOWER PRICED THAN SIMILAR',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
-
-  Widget _buildTierRow() {
-    return Row(
-      children: List.generate(product.priceTiers.length, (i) {
-        final tier = product.priceTiers[i];
-        final isActive = tier == currentTier;
-        return Expanded(
-          child: Container(
-            margin: EdgeInsets.only(left: i == 0 ? 0 : 4),
-            padding: const EdgeInsets.only(left: 10),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(
-                  color: isActive
-                      ? orange
-                      : (i == 0 ? Colors.transparent : orangeBorder),
-                  width: isActive ? 3 : 1,
-                ),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '\u09F3${fmt(tier.price)}',
-                  style: TextStyle(
-                    fontSize: isActive ? 17 : 15,
-                    fontWeight: isActive ? FontWeight.w800 : FontWeight.w700,
-                    color: isActive ? orange : Colors.black87,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  tier.label,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-                ),
-              ],
-            ),
-          ),
-        );
-      }),
-    );
-  }
-
-  Widget _buildSimplePrice() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.baseline,
-      textBaseline: TextBaseline.alphabetic,
-      children: [
-        Text(
-          '\u09F3${fmt(product.currentPrice)}',
-          style: const TextStyle(
-            fontSize: 17,
-            fontWeight: FontWeight.w700,
-            color: orange,
-          ),
-        ),
-        if (product.originalPrice > product.currentPrice) ...[
-          const SizedBox(width: 8),
-          Text(
-            '\u09F3${fmt(product.originalPrice)}',
-            style: TextStyle(
-              fontSize: 13,
-              color: Colors.grey.shade500,
-              decoration: TextDecoration.lineThrough,
-            ),
-          ),
-        ],
-      ],
-    );
-  }
-
-  Widget _buildVariationSection(VariationGroup group) {
-    final selectedOption = selected[group.name];
-    if (group.isColorType) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                group.name,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Text(
-                'Selected: ${selectedOption?.label ?? "-"}',
-                style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 14,
-            runSpacing: 10,
-            children: group.options.map((opt) {
-              final isSelected = opt.label == selectedOption?.label;
-              final outOfStock = opt.stock <= 0;
-              return GestureDetector(
-                onTap: outOfStock
-                    ? null
-                    : () => setState(() => selected[group.name] = opt),
-                child: Opacity(
-                  opacity: outOfStock ? 0.35 : 1,
-                  child: Container(
-                    width: 40,
-                    height: 40,
-                    padding: const EdgeInsets.all(2),
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: isSelected
-                          ? Border.all(color: orange, width: 2)
-                          : null,
-                    ),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Container(
-                          decoration: BoxDecoration(
-                            color: opt.colorValue ?? Colors.grey.shade300,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.grey.shade300),
-                          ),
-                        ),
-                        if (isSelected)
-                          Positioned(
-                            bottom: -2,
-                            right: -2,
-                            child: Container(
-                              width: 16,
-                              height: 16,
-                              decoration: BoxDecoration(
-                                color: orange,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: const Icon(
-                                Icons.check,
-                                size: 10,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
-              );
-            }).toList(),
-          ),
-        ],
-      );
+    // Next tier the buyer could reach, as a hint.
+    PriceTier? nextTier;
+    if (!product.hasVariants) {
+      nextTier = p.priceTiers.where((t) => t.minQty > _quantity).firstOrNull;
     }
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          group.name,
-          style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: group.options.map((opt) {
-            final isSelected = opt.label == selectedOption?.label;
-            final outOfStock = opt.stock <= 0;
-            final double delta = opt.priceDelta ?? 0;
-            final String deltaLabel = delta == 0
-                ? ''
-                : ' (${delta > 0 ? '+' : ''}\u09F3${fmt(delta)})';
-            return GestureDetector(
-              onTap: outOfStock
-                  ? null
-                  : () => setState(() => selected[group.name] = opt),
-              child: Opacity(
-                opacity: outOfStock ? 0.35 : 1,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    vertical: 10,
-                    horizontal: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected ? orange : Colors.white,
-                    border: Border.all(
-                      color: isSelected ? orange : Colors.grey.shade300,
-                    ),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    opt.label + deltaLabel,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: isSelected ? Colors.white : Colors.grey.shade700,
-                    ),
-                  ),
-                ),
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(color: const Color(0xFFDADCE0), borderRadius: BorderRadius.circular(2)),
               ),
-            );
-          }).toList(),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildQuantitySection() {
-    final stockLabel = effectiveStock.isFinite
-        ? '${fmt(effectiveStock)} units'
-        : 'In stock';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            const Text(
-              'Quantity',
-              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
             ),
-            Text(
-              'Stock: $stockLabel',
-              style: const TextStyle(fontSize: 12, color: Colors.green),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
+            const SizedBox(height: 14),
             Row(
-              children: [
-                _qtyButton(
-                  icon: Icons.remove,
-                  onTap: qty > product.MOQ ? () => changeQty(-1) : null,
-                  filled: false,
-                ),
-                SizedBox(
-                  width: 48,
-                  child: Text(
-                    qty == qty.roundToDouble()
-                        ? qty.toInt().toString()
-                        : qty.toString(),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-                _qtyButton(
-                  icon: Icons.add,
-                  onTap: qty < effectiveStock ? () => changeQty(1) : null,
-                  filled: true,
-                ),
-              ],
-            ),
-            Text(
-              'Minimum order: ${product.MOQ.toInt()} units',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _qtyButton({
-    required IconData icon,
-    required VoidCallback? onTap,
-    required bool filled,
-  }) {
-    final disabled = onTap == null;
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        width: 34,
-        height: 34,
-        decoration: BoxDecoration(
-          color: filled
-              ? (disabled ? Colors.grey.shade300 : orange)
-              : Colors.white,
-          border: filled ? null : Border.all(color: Colors.grey.shade300),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Icon(
-          icon,
-          size: 16,
-          color: filled
-              ? Colors.white
-              : (disabled ? Colors.grey.shade400 : Colors.grey.shade700),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildFooter(BuildContext context) {
-    return Container(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        12,
-        16,
-        12 + MediaQuery.of(context).padding.bottom,
-      ),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: Colors.grey.shade200)),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '\u09F3${fmt(total)}',
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w800,
-                    color: Colors.black87,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: SizedBox(width: 72, height: 72, child: NetworkImageBox(url: image)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(p.name, maxLines: 2, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 4),
+                      Text(
+                        unitPrice == null
+                            ? 'Choose an option'
+                            : '${formatMoney(p.currency, unitPrice)} / ${shortUnit(p.unit)}',
+                        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+                      ),
+                      if (variant?.stock != null)
+                        Text('${formatQuantity(variant!.stock!, p.unit)} in stock',
+                            style: const TextStyle(fontSize: 12, color: Color(0xFF5F6368))),
+                    ],
                   ),
                 ),
-                if (saved > 0)
-                  Text(
-                    '\u09F3${fmt(saved)} saved \u{1F389}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.green,
-                      fontWeight: FontWeight.w600,
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.of(context).pop(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            for (final type in product.variationTypes) ...[
+              Text(type, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final value in product.optionsFor(type))
+                    ChoiceChip(
+                      label: Text(value),
+                      selected: _selection[type] == value,
+                      onSelected: (_) => _select(type, value),
+                      showCheckmark: false,
+                      selectedColor: const Color(0xFFFFF4C2),
+                      side: BorderSide(
+                        color: _selection[type] == value ? AppTheme.secondaryGold : const Color(0xFFDADCE0),
+                      ),
+                      backgroundColor: Colors.white,
                     ),
-                  ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          OutlinedButton(
-            onPressed: () => widget.onAddToCart?.call(_buildResult()),
-            style: OutlinedButton.styleFrom(
-              side: BorderSide(color: Colors.grey.shade300),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+                ],
               ),
-            ),
-            child: const Text(
-              'Add to Cart',
-              style: TextStyle(
-                color: Colors.black87,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+              const SizedBox(height: 16),
+            ],
+            if (product.hasVariants && variant == null)
+              const Padding(
+                padding: EdgeInsets.only(bottom: 12),
+                child: Text('This combination is not available.', style: TextStyle(color: Color(0xFFB3261E))),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          ElevatedButton(
-            onPressed: () => widget.onConfirmOrder?.call(_buildResult()),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: orange,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              elevation: 0,
-            ),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
+            Row(
               children: [
-                Text(
-                  'Confirm Order',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                const Expanded(
+                  child: Text('Quantity', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+                ),
+                _StepButton(
+                  icon: Icons.remove,
+                  onTap: _quantity > _moq ? () => _setQuantity(_quantity - 1) : null,
+                ),
+                SizedBox(
+                  width: 84,
+                  child: TextField(
+                    controller: _qtyCtrl,
+                    textAlign: TextAlign.center,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
+                    decoration: const InputDecoration(
+                      isDense: true,
+                      contentPadding: EdgeInsets.symmetric(vertical: 10),
+                      border: OutlineInputBorder(),
+                    ),
+                    onChanged: (v) => _setQuantity(int.tryParse(v) ?? 0, updateField: false),
                   ),
                 ),
-                SizedBox(width: 4),
-                Icon(Icons.arrow_forward, color: Colors.white, size: 15),
+                _StepButton(icon: Icons.add, onTap: () => _setQuantity(_quantity + 1)),
               ],
             ),
-          ),
-        ],
+            const SizedBox(height: 6),
+            Text(
+              validQty
+                  ? 'Minimum order ${formatQuantity(_moq, p.unit)}'
+                  : 'Minimum order is ${formatQuantity(_moq, p.unit)}',
+              style: TextStyle(fontSize: 12.5, color: validQty ? const Color(0xFF5F6368) : const Color(0xFFB3261E)),
+            ),
+            if (nextTier != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  'Order ${formatQuantity(nextTier.minQty, p.unit)} or more for '
+                  '${formatMoney(p.currency, nextTier.price)} each',
+                  style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368)),
+                ),
+              ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                const Expanded(child: Text('Total', style: TextStyle(fontSize: 14, color: Color(0xFF5F6368)))),
+                Text(
+                  unitPrice == null || !validQty ? '-' : formatMoney(p.currency, unitPrice * _quantity),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Delivery charge is set by the seller when they accept your order.',
+              style: TextStyle(fontSize: 12, color: Color(0xFF80868B)),
+            ),
+            const SizedBox(height: 14),
+            SizedBox(
+              width: double.infinity,
+              height: 48,
+              child: ElevatedButton(
+                onPressed: canConfirm
+                    ? () => Navigator.of(context).pop(ProductOrderChoice(variant: variant, quantity: _quantity))
+                    : null,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.primaryGold,
+                  foregroundColor: AppTheme.textPrimary,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                ),
+                child: Text(widget.confirmLabel, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StepButton extends StatelessWidget {
+  final IconData icon;
+  final VoidCallback? onTap;
+  const _StepButton({required this.icon, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      onPressed: onTap,
+      icon: Icon(icon, size: 20),
+      style: IconButton.styleFrom(
+        side: const BorderSide(color: Color(0xFFDADCE0)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
     );
   }

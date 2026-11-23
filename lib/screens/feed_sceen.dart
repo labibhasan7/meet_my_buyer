@@ -1,37 +1,45 @@
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart';
-import 'package:meet_my_app_buyer/common/appBar/primary_appBar.dart';
-import 'package:meet_my_app_buyer/providers/post_provider.dart';
-import 'package:meet_my_app_buyer/widgets/post/post_card.dart';
-import 'package:meet_my_app_buyer/widgets/post/create_post.dart'; // tomar CreatePostCard ekhane
+import 'package:meet_my_app_buyer/services/post_service.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/cart_button.dart';
+import 'package:meet_my_app_buyer/widgets/discover/paged_post_list.dart';
 
-class FeedScreen extends StatelessWidget {
+/// Discover: sellers' posts, For you first (sellers the buyer marked
+/// Interested or ordered from), then everything else, newest first.
+/// Wrapped in LoginRequired by the navbar.
+class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // dummyPosts shorashori na niye Provider theke live list nichhi
-    final posts = context.watch<PostProvider>().posts;
+  State<FeedScreen> createState() => _FeedScreenState();
+}
 
+class _FeedScreenState extends State<FeedScreen> {
+  final _posts = PostService();
+
+  @override
+  Widget build(BuildContext context) {
     return Scaffold(
-      appBar: Primary_AppBar(textColor: Colors.black),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const CreatePostCard(),
-          const SizedBox(height: 16),
-          if (posts.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: 40),
-              child: Center(child: Text('No post here')),
-            )
-          else
-            ...posts.map(
-              (post) => Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: PostCard(post: post),
+      backgroundColor: AppTheme.scaffoldBackground,
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.white,
+        title: const Text('Discover', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+        actions: const [CartButton(), SizedBox(width: 4)],
+      ),
+      body: PagedPostList(
+        loader: (offset, limit) => _posts.listPosts(offset: offset, limit: limit),
+        emptyMessage: 'No posts from sellers yet.',
+        header: const [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(16, 12, 16, 10),
+              child: Text(
+                'Posts from sellers you are interested in or have ordered from come first.',
+                style: TextStyle(fontSize: 12.5, color: Color(0xFF5F6368)),
               ),
             ),
+          ),
         ],
       ),
     );
