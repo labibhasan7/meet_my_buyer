@@ -96,8 +96,8 @@ class _EditFormState extends State<_EditForm> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
+        surfaceTintColor: AppTheme.primaryGold,
         title: const Text('Checkout details', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       ),
       body: Form(

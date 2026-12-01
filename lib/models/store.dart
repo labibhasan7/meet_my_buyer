@@ -14,6 +14,9 @@ class Store {
   final bool isVerified;
   final DateTime? createdAt;
 
+  /// Active products; only in store lists (GET /sellers?type=...).
+  final int? productCount;
+
   const Store({
     required this.id,
     this.companyName,
@@ -28,6 +31,7 @@ class Store {
     this.mainCategories = const [],
     this.isVerified = false,
     this.createdAt,
+    this.productCount,
   });
 
   String get displayName => companyName ?? 'Seller';
@@ -60,6 +64,45 @@ class Store {
           const [],
       isVerified: j['is_verified'] == true,
       createdAt: DateTime.tryParse('${j['created_at'] ?? ''}'),
+      productCount: (j['product_count'] as num?)?.toInt(),
+    );
+  }
+}
+
+/// Which stores a Home tab lists.
+enum StoreKind {
+  manufacturer('manufacturer', 'Manufacturers'),
+  wholesaler('wholesaler', 'Wholesalers');
+
+  const StoreKind(this.apiValue, this.label);
+  final String apiValue;
+  final String label;
+}
+
+/// A Home promo slider banner (GET /banners).
+class PromoBanner {
+  final String id;
+  final String imageUrl;
+  final String? title;
+
+  /// 'product' or 'store', with [linkId]; null when the banner isn't tappable.
+  final String? linkType;
+  final String? linkId;
+
+  const PromoBanner({required this.id, required this.imageUrl, this.title, this.linkType, this.linkId});
+
+  static PromoBanner? fromJson(Map<String, dynamic> j) {
+    final image = j['image_url'];
+    if (j['id'] is! String || image is! String || image.trim().isEmpty) return null;
+    final type = j['link_type'];
+    final link = j['link_id'];
+    final valid = (type == 'product' || type == 'store') && link is String;
+    return PromoBanner(
+      id: j['id'] as String,
+      imageUrl: image.trim(),
+      title: (j['title'] as String?)?.trim(),
+      linkType: valid ? type as String : null,
+      linkId: valid ? link : null,
     );
   }
 }

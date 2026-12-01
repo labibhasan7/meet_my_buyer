@@ -46,6 +46,18 @@ class PriceTier {
   }
 }
 
+/// "1–10 pcs", "50 pcs" or "61+ pcs" for tier [i] of sorted [tiers]. The last
+/// tier is always open-ended ("61+"): any larger order gets its price. A
+/// tier without a max runs up to the next tier's minimum.
+String tierRangeLabel(List<PriceTier> tiers, int i, String? unit) {
+  final t = tiers[i];
+  final u = shortUnit(unit);
+  if (i == tiers.length - 1) return '${t.minQty}+ $u';
+  final max = t.maxQty ?? tiers[i + 1].minQty - 1;
+  if (max <= t.minQty) return '${t.minQty} $u';
+  return '${t.minQty}–$max $u';
+}
+
 /// Public store summary embedded in product responses.
 class SellerSummary {
   final String id;
@@ -102,8 +114,6 @@ class Product {
 
   factory Product.fromJson(Map<String, dynamic> j) {
     final variantCount = _toInt(j['variant_count']);
-    // Products with variations are priced per variant; tiers don't apply.
-    final useVariants = variantCount > 0 && j['variant_price_min'] != null;
     return Product(
       id: j['id'] as String,
       sellerId: _str(j['seller_id']),
@@ -116,8 +126,9 @@ class Product {
       imageUrls: (j['image_urls'] as List?)?.whereType<String>().toList() ?? const [],
       priceTiers: PriceTier.listFrom(j['price_tiers']),
       variantCount: variantCount,
-      priceMin: _toDoubleOrNull(useVariants ? j['variant_price_min'] : j['price_min']),
-      priceMax: _toDoubleOrNull(useVariants ? j['variant_price_max'] : j['price_max']),
+      // Tier range; the server falls back to variant prices when there are no tiers.
+      priceMin: _toDoubleOrNull(j['price_min']),
+      priceMax: _toDoubleOrNull(j['price_max']),
     );
   }
 
@@ -226,7 +237,9 @@ class ProductDetail {
             .toList() ??
         const <ProductVariant>[];
     final tiers = PriceTier.listFrom(j['price_tiers']);
-    final prices = variants.isNotEmpty ? variants.map((v) => v.price).toList() : tiers.map((t) => t.price).toList();
+    // The quantity decides the price (tiers); variant prices only count
+    // when there are no tiers.
+    final prices = tiers.isNotEmpty ? tiers.map((t) => t.price).toList() : variants.map((v) => v.price).toList();
     prices.sort();
 
     var types = (j['variation_types'] as List?)?.whereType<String>().toList() ?? <String>[];
@@ -262,11 +275,15 @@ class ProductDetail {
   String get id => summary.id;
   bool get hasVariants => variants.isNotEmpty;
   bool get isActive => status == 'active';
-  bool get canOrder => summary.canOrder && isActive && (hasVariants || summary.priceTiers.isNotEmpty);
+  bool get canOrder => summary.canOrder && isActive && (summary.priceTiers.isNotEmpty || hasVariants);
 
-  /// Unit price the server will charge for this choice.
+  /// Price depends on quantity (tiers), the same for every variation.
+  bool get hasTiers => summary.priceTiers.isNotEmpty;
+
+  /// Unit price the server will charge: the tier the quantity reaches, or,
+  /// for products without tiers, the chosen variation's price.
   double? unitPrice({ProductVariant? variant, required int quantity}) =>
-      variant?.price ?? (hasVariants ? null : PriceTier.priceFor(summary.priceTiers, quantity));
+      PriceTier.priceFor(summary.priceTiers, quantity) ?? variant?.price;
 
   /// All images: product photos first, then distinct variant photos.
   List<String> get allImages {
@@ -287,6 +304,33 @@ class ProductDetail {
     return seen;
   }
 
+  /// The variation the photos belong to (usually Color), or null. A type
+  /// qualifies when each of its options has exactly one photo and the photos
+  /// differ between options — so for "Color + Size" only Color shows photos.
+  String? get imageVariationType {
+    for (final type in variationTypes) {
+      final options = optionsFor(type);
+      final images = <String>{};
+      var ok = options.isNotEmpty;
+      for (final value in options) {
+        final urls = variants.where((v) => v.attributes[type] == value).map((v) => v.imageUrl).toSet();
+        if (urls.length != 1 || urls.first == null) {
+          ok = false;
+          break;
+        }
+        images.add(urls.first!);
+      }
+      if (ok && (options.length == 1 || images.length > 1)) return type;
+    }
+    return null;
+  }
+
+  /// The photo for one option of [imageVariationType]; null for other types.
+  String? optionImage(String type, String value) {
+    if (type != imageVariationType) return null;
+    return variants.where((v) => v.attributes[type] == value && v.imageUrl != null).firstOrNull?.imageUrl;
+  }
+
   ProductVariant? variantMatching(Map<String, String> selection) {
     for (final v in variants) {
       if (variationTypes.every((t) => v.attributes[t] == selection[t])) return v;
@@ -303,7 +347,11 @@ class ProductDetail {
 class Category {
   final String name;
   final int count;
-  const Category(this.name, this.count);
 
-  factory Category.fromJson(Map<String, dynamic> j) => Category(_str(j['name']) ?? '', _toInt(j['count']));
+  /// Photo of the category's newest product, if any.
+  final String? imageUrl;
+  const Category(this.name, this.count, {this.imageUrl});
+
+  factory Category.fromJson(Map<String, dynamic> j) =>
+      Category(_str(j['name']) ?? '', _toInt(j['count']), imageUrl: _str(j['image_url']));
 }

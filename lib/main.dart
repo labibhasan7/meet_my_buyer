@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:meet_my_app_buyer/core/config/env.dart';
 import 'package:meet_my_app_buyer/providers/auth_provider.dart';
+import 'package:meet_my_app_buyer/providers/buyer_profile_provider.dart';
 import 'package:meet_my_app_buyer/providers/cart_provider.dart';
+import 'package:meet_my_app_buyer/providers/chat_provider.dart';
+import 'package:meet_my_app_buyer/providers/notification_provider.dart';
 import 'package:meet_my_app_buyer/providers/order_provider.dart';
 import 'package:meet_my_app_buyer/providers/wishlist_provider.dart';
 import 'package:meet_my_app_buyer/screens/navbar.dart';
@@ -20,6 +23,18 @@ void main() async {
       providers: [
         ChangeNotifierProvider(create: (_) => AuthProvider()),
         ChangeNotifierProvider(create: (_) => CartProvider()),
+        ChangeNotifierProxyProvider<AuthProvider, BuyerProfileProvider>(
+          create: (_) => BuyerProfileProvider(),
+          update: (_, auth, profile) => profile!..setUser(auth.userId),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, ChatProvider>(
+          create: (_) => ChatProvider(),
+          update: (_, auth, chats) => chats!..setUser(auth.userId),
+        ),
+        ChangeNotifierProxyProvider<AuthProvider, NotificationProvider>(
+          create: (_) => NotificationProvider(),
+          update: (_, auth, n) => n!..setUser(auth.userId),
+        ),
         ChangeNotifierProxyProvider<AuthProvider, OrderProvider>(
           create: (_) => OrderProvider(),
           update: (_, auth, orders) => orders!..setUser(auth.userId),

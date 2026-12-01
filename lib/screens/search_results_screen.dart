@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/providers/buyer_profile_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:meet_my_app_buyer/models/product.dart';
 import 'package:meet_my_app_buyer/services/catalog_service.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
@@ -23,6 +25,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
   late final TextEditingController _ctrl;
   late final Future<List<Category>> _categories;
   Timer? _debounce;
+  Timer? _recordTimer;
 
   String _query = '';
   String? _category;
@@ -39,6 +42,7 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _recordTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
@@ -53,6 +57,14 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     _debounce?.cancel();
     final q = value.trim();
     if (q != _query) setState(() => _query = q);
+    // A search counts once the buyer stops typing for a moment (or presses
+    // search); it adds matching categories to their interests.
+    _recordTimer?.cancel();
+    if (q.length >= 2) {
+      _recordTimer = Timer(const Duration(seconds: 2), () {
+        if (mounted) context.read<BuyerProfileProvider>().recordSearch(q);
+      });
+    }
   }
 
   @override
@@ -62,8 +74,8 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackground,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
+        surfaceTintColor: AppTheme.primaryGold,
         titleSpacing: 0,
         title: Padding(
           padding: const EdgeInsets.only(right: 12),
@@ -73,7 +85,14 @@ class _SearchResultsScreenState extends State<SearchResultsScreen> {
             textInputAction: TextInputAction.search,
             maxLength: 100,
             onChanged: _onQueryChanged,
-            onSubmitted: _submit,
+            onSubmitted: (v) {
+              _submit(v);
+              final q = v.trim();
+              if (q.length >= 2) {
+                _recordTimer?.cancel();
+                context.read<BuyerProfileProvider>().recordSearch(q);
+              }
+            },
             decoration: InputDecoration(
               hintText: category == null ? 'Search products' : 'Search in $category',
               counterText: '',

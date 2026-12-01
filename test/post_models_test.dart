@@ -23,7 +23,7 @@ void main() {
     });
     expect(p.sellerName, 'Acme');
     expect(p.sellerBusinessType, 'Manufacturer');
-    expect(p.products.single.priceLabel, 'Tk 8 - 10');
+    expect(p.products.single.priceLabel, '৳8 - 10');
     expect(p.fromKnownSeller, isTrue);
     final toggled = p.copyWith(isInterested: false, interestedCount: 2);
     expect(toggled.isInterested, isFalse);

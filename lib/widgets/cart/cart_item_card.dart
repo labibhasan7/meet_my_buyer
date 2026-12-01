@@ -4,14 +4,22 @@ import 'package:meet_my_app_buyer/core/format.dart';
 import 'package:meet_my_app_buyer/models/cart_item_model.dart';
 import 'package:meet_my_app_buyer/providers/cart_provider.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/cart/cart_check.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/network_image_box.dart';
 import 'package:provider/provider.dart';
 
+/// One cart line: check, photo, name, variation, unit price, quantity
+/// stepper and line total.
 class CartItemCard extends StatelessWidget {
   final String supplierId;
   final CartItem item;
 
-  const CartItemCard({super.key, required this.supplierId, required this.item});
+  /// Prices for the seller's selected lines; variations count together.
+  final CartPricing pricing;
+
+  const CartItemCard({super.key, required this.supplierId, required this.item, required this.pricing});
+
+  static const Color _muted = Color(0xFF6B665E);
 
   Future<void> _editQuantity(BuildContext context) async {
     final ctrl = TextEditingController(text: '${item.quantity}');
@@ -24,7 +32,9 @@ class CartItemCard extends StatelessWidget {
           autofocus: true,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(7)],
-          decoration: InputDecoration(helperText: 'Minimum ${formatQuantity(item.moq, item.unit)}'),
+          decoration: InputDecoration(
+            helperText: 'Minimum ${formatQuantity(item.moq, item.unit)} for all variations together',
+          ),
           onSubmitted: (v) => Navigator.of(ctx).pop(int.tryParse(v)),
         ),
         actions: [
@@ -43,19 +53,31 @@ class CartItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final cart = context.read<CartProvider>();
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 8, 14, 8),
+      padding: const EdgeInsets.fromLTRB(10, 14, 12, 14),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Checkbox(
-            value: item.isSelected,
-            onChanged: (v) => cart.setItemSelected(item, v ?? false),
+          Padding(
+            padding: const EdgeInsets.only(top: 22),
+            child: CartCheck(
+              value: item.isSelected,
+              label: 'Select ${item.name}',
+              onChanged: (v) => cart.setItemSelected(item, v),
+            ),
           ),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: SizedBox(width: 72, height: 72, child: NetworkImageBox(url: item.imageUrl)),
+          const SizedBox(width: 8),
+          Container(
+            width: 84,
+            height: 84,
+            decoration: BoxDecoration(
+              color: AppTheme.softSurface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: NetworkImageBox(url: item.imageUrl),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,59 +90,83 @@ class CartItemCard extends StatelessWidget {
                         item.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                        style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
                       ),
                     ),
-                    InkWell(
-                      onTap: () => cart.removeItem(supplierId, item.id),
-                      customBorder: const CircleBorder(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(2),
-                        child: Icon(Icons.close, size: 18, color: Color(0xFF80868B), semanticLabel: 'Remove'),
+                    Tooltip(
+                      message: 'Remove',
+                      child: InkWell(
+                        onTap: () => cart.removeItem(supplierId, item.id),
+                        customBorder: const CircleBorder(),
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: Icon(Icons.close, size: 20, color: _muted),
+                        ),
                       ),
                     ),
                   ],
                 ),
                 if (item.variantLabel != null && item.variantLabel!.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(item.variantLabel!,
-                        style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368))),
-                  ),
-                const SizedBox(height: 4),
+                  Text(item.variantLabel!, style: const TextStyle(fontSize: 13, color: _muted)),
                 Text(
-                  '${formatMoney(item.currency, item.unitPrice)} / ${shortUnit(item.unit)}',
-                  style: const TextStyle(fontSize: 13, color: Color(0xFF3C4043)),
+                  '${formatMoney(item.currency, pricing.unitPrice(item))} / ${shortUnit(item.unit)}',
+                  style: const TextStyle(fontSize: 13, color: _muted),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 Row(
                   children: [
-                    _QtyButton(
-                      icon: Icons.remove,
-                      onTap: item.quantity > item.moq ? () => cart.setQuantity(item, item.quantity - 1) : null,
-                    ),
-                    InkWell(
-                      onTap: () => _editQuantity(context),
-                      child: Container(
-                        constraints: const BoxConstraints(minWidth: 56),
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                        alignment: Alignment.center,
-                        child: Text('${item.quantity}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(color: AppTheme.softSurface, borderRadius: BorderRadius.circular(12)),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _StepButton(
+                            icon: Icons.remove,
+                            tooltip: 'Fewer',
+                            filled: false,
+                            // Each variation can go down to 1; the minimum is for the product.
+                            onTap: item.quantity > 1 ? () => cart.setQuantity(item, item.quantity - 1) : null,
+                          ),
+                          InkWell(
+                            onTap: () => _editQuantity(context),
+                            child: Container(
+                              constraints: const BoxConstraints(minWidth: 44),
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                              alignment: Alignment.center,
+                              child: Text('${item.quantity}',
+                                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800)),
+                            ),
+                          ),
+                          _StepButton(
+                            icon: Icons.add,
+                            tooltip: 'More',
+                            filled: true,
+                            onTap: () => cart.setQuantity(item, item.quantity + 1),
+                          ),
+                        ],
                       ),
                     ),
-                    _QtyButton(icon: Icons.add, onTap: () => cart.setQuantity(item, item.quantity + 1)),
                     const Spacer(),
-                    Text(
-                      formatMoney(item.currency, item.subtotal),
-                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.textPrimary),
+                    Flexible(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          formatMoney(item.currency, pricing.subtotal(item)),
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: AppTheme.textPrimary),
+                        ),
+                      ),
                     ),
                   ],
                 ),
-                if (!item.meetsMoq)
+                if (!pricing.meetsMoq(item))
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
                     child: Text(
-                      'Minimum order is ${formatQuantity(item.moq, item.unit)}',
+                      item.variantId == null
+                          ? 'Minimum order is ${formatQuantity(item.moq, item.unit)}'
+                          : 'Minimum order is ${formatQuantity(item.moq, item.unit)} for all variations together '
+                              '(${formatQuantity(pricing.productQuantity(item), item.unit)} now)',
                       style: const TextStyle(fontSize: 12, color: Color(0xFFB3261E)),
                     ),
                   ),
@@ -133,24 +179,34 @@ class CartItemCard extends StatelessWidget {
   }
 }
 
-class _QtyButton extends StatelessWidget {
+class _StepButton extends StatelessWidget {
   final IconData icon;
+  final String tooltip;
+  final bool filled;
   final VoidCallback? onTap;
-  const _QtyButton({required this.icon, required this.onTap});
+  const _StepButton({required this.icon, required this.tooltip, required this.filled, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: Container(
-        width: 30,
-        height: 30,
-        decoration: BoxDecoration(
-          border: Border.all(color: const Color(0xFFDADCE0)),
-          borderRadius: BorderRadius.circular(6),
+    final disabled = onTap == null;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: filled ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(
+              icon,
+              size: 18,
+              color: disabled ? const Color(0xFFBDB6AA) : (filled ? AppTheme.textPrimary : const Color(0xFF6B665E)),
+            ),
+          ),
         ),
-        child: Icon(icon, size: 16, color: onTap == null ? const Color(0xFFBDC1C6) : AppTheme.textPrimary),
       ),
     );
   }

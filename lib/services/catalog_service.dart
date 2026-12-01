@@ -17,8 +17,10 @@ class CatalogService {
     String? sellerId,
     String? query,
     String? category,
+    bool forYou = false,
   }) async {
     final body = await _client.get('/products', query: {
+      if (forYou) 'feed': 'for_you',
       'limit': '$limit',
       'offset': '$offset',
       'seller_id': ?sellerId,
@@ -38,12 +40,34 @@ class CatalogService {
   }
 
   /// Categories that have active products, most products first. Public.
-  Future<List<Category>> listCategories() async {
-    final body = await _client.get('/products/categories');
+  /// [includeEmpty]: also admin categories with no products yet (pickers).
+  Future<List<Category>> listCategories({bool includeEmpty = false}) async {
+    final body = await _client.get('/products/categories', query: {if (includeEmpty) 'include_empty': 'true'});
     return (body as List)
         .whereType<Map>()
         .map((m) => Category.fromJson(Map<String, dynamic>.from(m)))
         .where((c) => c.name.isNotEmpty)
+        .toList();
+  }
+
+  /// Stores of one kind for the Home tabs, verified first. Public.
+  Future<List<Store>> listStores(StoreKind kind, {int limit = pageSize, int offset = 0, bool forYou = false}) async {
+    final body = await _client.get('/sellers', query: {
+      if (forYou) 'feed': 'for_you',
+      'type': kind.apiValue,
+      'limit': '$limit',
+      'offset': '$offset',
+    });
+    return (body as List).whereType<Map>().map((m) => Store.fromJson(Map<String, dynamic>.from(m))).toList();
+  }
+
+  /// Home promo slider banners. Public.
+  Future<List<PromoBanner>> listBanners() async {
+    final body = await _client.get('/banners');
+    return (body as List)
+        .whereType<Map>()
+        .map((m) => PromoBanner.fromJson(Map<String, dynamic>.from(m)))
+        .whereType<PromoBanner>()
         .toList();
   }
 

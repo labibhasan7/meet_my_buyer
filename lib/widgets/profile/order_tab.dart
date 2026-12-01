@@ -50,20 +50,16 @@ class _OrderTabState extends State<OrderTab> {
               for (final f in OrderFilter.values)
                 Padding(
                   padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(f.label),
+                  child: _FilterPill(
+                    label: f.label,
                     selected: _filter == f,
-                    onSelected: (_) => setState(() => _filter = f),
-                    showCheckmark: false,
-                    selectedColor: const Color(0xFFFFF4C2),
-                    backgroundColor: Colors.white,
-                    side: BorderSide(color: _filter == f ? AppTheme.secondaryGold : const Color(0xFFDADCE0)),
+                    onTap: () => setState(() => _filter = f),
                   ),
                 ),
             ],
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         if (!provider.hasLoaded && provider.isLoading)
           const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
         else if (shown.isEmpty && provider.error == null)
@@ -125,6 +121,44 @@ class _LoginPrompt extends StatelessWidget {
             child: const Text('Log in', style: TextStyle(fontWeight: FontWeight.w700)),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// Status filter: black pill when selected, white with a border otherwise.
+class _FilterPill extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _FilterPill({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: selected ? AppTheme.textPrimary : Colors.white,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: selected ? AppTheme.textPrimary : AppTheme.hairline),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+              color: selected ? Colors.white : AppTheme.textPrimary,
+            ),
+          ),
+        ),
       ),
     );
   }

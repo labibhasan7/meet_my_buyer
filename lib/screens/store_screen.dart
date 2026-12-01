@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/screens/chat_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:meet_my_app_buyer/models/store.dart';
 import 'package:meet_my_app_buyer/screens/product_detail_screen.dart' show StoreAvatar;
@@ -51,8 +52,8 @@ class _StoreViewState extends State<_StoreView> {
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackground,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
+        surfaceTintColor: AppTheme.primaryGold,
         title: FutureBuilder<Store>(
           future: _future,
           builder: (_, snap) => Text(
@@ -172,6 +173,22 @@ class _StoreHeader extends StatelessWidget {
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  height: 46,
+                  child: ElevatedButton.icon(
+                    onPressed: () => openChatWithStore(context, sellerId: store.id),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
+                    label: const Text('Message', style: TextStyle(fontWeight: FontWeight.w800)),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppTheme.tierHighlight,
+                      foregroundColor: AppTheme.textPrimary,
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
                 ),
                 if (store.about != null) ...[
                   const SizedBox(height: 14),

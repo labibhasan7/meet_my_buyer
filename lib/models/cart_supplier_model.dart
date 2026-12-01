@@ -27,7 +27,13 @@ class CartSupplier {
 
   List<CartItem> get selectedItems => items.where((i) => i.isSelected).toList();
 
-  double get selectedTotal => selectedItems.fold(0, (sum, i) => sum + i.subtotal);
+  /// Prices for this seller's selected lines (variations count together).
+  CartPricing get pricing => CartPricing(selectedItems);
+
+  double get selectedTotal {
+    final items = selectedItems;
+    return CartPricing(items).total(items);
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,

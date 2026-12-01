@@ -119,7 +119,7 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
         leading: IconButton(
           icon: const Icon(Icons.close),
           tooltip: 'Close',

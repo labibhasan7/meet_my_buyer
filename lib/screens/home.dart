@@ -1,13 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/providers/auth_provider.dart';
+import 'package:meet_my_app_buyer/providers/buyer_profile_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/category_tile.dart';
 import 'package:meet_my_app_buyer/models/product.dart';
+import 'package:meet_my_app_buyer/models/store.dart';
 import 'package:meet_my_app_buyer/screens/categories_screen.dart';
 import 'package:meet_my_app_buyer/screens/search_results_screen.dart';
 import 'package:meet_my_app_buyer/services/catalog_service.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
-import 'package:meet_my_app_buyer/widgets/catalog/cart_button.dart';
+import 'package:meet_my_app_buyer/screens/notifications_screen.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/paged_product_grid.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/paged_store_list.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/promo_slider.dart';
 
-/// Marketplace home: search, categories and the latest products.
+/// Marketplace home: search, promo slider, and three tabs — Products (with
+/// categories), Manufacturers and Wholesalers.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -15,52 +23,92 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
+enum _HomeTab { products, manufacturers, wholesalers }
+
 class _HomeScreenState extends State<HomeScreen> {
   final _catalog = CatalogService();
-  late Future<List<Category>> _categories;
+  late final Future<List<Category>> _categories;
+  late final Future<List<PromoBanner>> _banners;
+  _HomeTab _tab = _HomeTab.products;
 
   @override
   void initState() {
     super.initState();
     _categories = _catalog.listCategories();
+    _banners = _catalog.listBanners();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.scaffoldBackground,
-      body: PagedProductGrid(
-        loader: (offset, limit) => _catalog.listProducts(offset: offset, limit: limit),
-        emptyMessage: 'No products yet. Check back soon.',
-        header: [
-          const SliverToBoxAdapter(child: _Header()),
+  List<Widget> _header(String title) => [
+        SliverToBoxAdapter(
+          child: _Header(selected: _tab, onSelected: (t) => setState(() => _tab = t)),
+        ),
+        SliverToBoxAdapter(child: PromoSlider(banners: _banners)),
+        if (_tab == _HomeTab.products)
           SliverToBoxAdapter(
             child: FutureBuilder<List<Category>>(
               future: _categories,
               builder: (context, snap) {
                 final cats = snap.data ?? const <Category>[];
-                if (cats.isEmpty) return const SizedBox(height: 8);
-                return _CategoryStrip(categories: cats);
+                if (cats.isEmpty) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: _CategoryStrip(categories: cats),
+                );
               },
             ),
           ),
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Text(
-                'Latest products',
-                style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
-              ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+            child: Text(
+              title,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
             ),
           ),
-        ],
-      ),
-    );
+        ),
+      ];
+
+  @override
+  Widget build(BuildContext context) {
+    final signedIn = context.select<AuthProvider, bool>((a) => a.isSignedIn);
+    // Bumps when interests or district change, so the lists reload.
+    final tasteVersion = context.select<BuyerProfileProvider, int>((p) => p.version);
+    final hasTaste = context.select<BuyerProfileProvider, bool>((p) => p.hasTaste);
+    final forYou = signedIn && hasTaste;
+    final Widget body = switch (_tab) {
+      _HomeTab.products => PagedProductGrid(
+          key: ValueKey('products-$forYou-$tasteVersion'),
+          loader: (offset, limit) => _catalog.listProducts(offset: offset, limit: limit, forYou: forYou),
+          emptyMessage: 'No products yet. Check back soon.',
+          header: _header(forYou ? 'For you' : 'Latest products'),
+        ),
+      _HomeTab.manufacturers => PagedStoreList(
+          key: ValueKey('manufacturers-$forYou-$tasteVersion'),
+          kind: StoreKind.manufacturer,
+          forYou: forYou,
+          header: _header('Manufacturers'),
+        ),
+      _HomeTab.wholesalers => PagedStoreList(
+          key: ValueKey('wholesalers-$forYou-$tasteVersion'),
+          kind: StoreKind.wholesaler,
+          forYou: forYou,
+          header: _header('Wholesalers and distributors'),
+        ),
+    };
+    return Scaffold(backgroundColor: AppTheme.scaffoldBackground, body: body);
   }
 }
 
 class _Header extends StatelessWidget {
-  const _Header();
+  final _HomeTab selected;
+  final ValueChanged<_HomeTab> onSelected;
+  const _Header({required this.selected, required this.onSelected});
+
+  static const _labels = {
+    _HomeTab.products: 'Products',
+    _HomeTab.manufacturers: 'Manufacturers',
+    _HomeTab.wholesalers: 'Wholesalers',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -69,20 +117,28 @@ class _Header extends StatelessWidget {
       child: SafeArea(
         bottom: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 8, 14),
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'MeetMyProduct',
-                      style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
+              const Padding(
+                padding: EdgeInsets.only(right: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Image(
+                          image: AssetImage('assets/images/logo_navy.png'),
+                          height: 34,
+                          fit: BoxFit.contain,
+                          semanticLabel: 'MeetMyProduct',
+                        ),
+                      ),
                     ),
-                  ),
-                  CartButton(color: AppTheme.textPrimary),
-                ],
+                    NotificationBell(background: Color(0x33FFFFFF)),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               Padding(
@@ -108,6 +164,35 @@ class _Header extends StatelessWidget {
                     ),
                   ),
                 ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  for (final tab in _HomeTab.values)
+                    InkWell(
+                      onTap: () => onSelected(tab),
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(0, 8, 0, 8),
+                        margin: const EdgeInsets.only(right: 22),
+                        decoration: BoxDecoration(
+                          border: Border(
+                            bottom: BorderSide(
+                              color: tab == selected ? AppTheme.textPrimary : Colors.transparent,
+                              width: 3,
+                            ),
+                          ),
+                        ),
+                        child: Text(
+                          _labels[tab]!,
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: tab == selected ? FontWeight.w800 : FontWeight.w500,
+                            color: AppTheme.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ],
           ),
@@ -147,18 +232,17 @@ class _CategoryStrip extends StatelessWidget {
             ),
           ),
           SizedBox(
-            height: 36,
+            height: 112,
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               itemCount: categories.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, i) => ActionChip(
-                label: Text(categories[i].name),
-                backgroundColor: const Color(0xFFF8F9FA),
-                side: const BorderSide(color: Color(0xFFDADCE0)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                onPressed: () => Navigator.of(context).push(
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, i) => CategoryTile(
+                name: categories[i].name,
+                imageUrl: categories[i].imageUrl,
+                size: 64,
+                onTap: () => Navigator.of(context).push(
                   MaterialPageRoute(builder: (_) => SearchResultsScreen(category: categories[i].name)),
                 ),
               ),

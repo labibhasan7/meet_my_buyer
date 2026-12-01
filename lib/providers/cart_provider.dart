@@ -33,35 +33,21 @@ class CartProvider extends ChangeNotifier {
     ProductVariant? variant,
     required int quantity,
   }) {
-    final p = product.summary;
-    final sellerId = p.sellerId;
-    if (sellerId == null) return;
+    final line = lineFor(product: product, variant: variant, quantity: quantity);
+    if (line == null) return;
+    final item = line.items.single;
 
-    var supplier = _supplier(sellerId);
+    var supplier = _supplier(line.id);
     if (supplier == null) {
       supplier = CartSupplier(
-        id: sellerId,
-        name: p.seller?.displayName ?? 'Seller',
-        logoUrl: p.seller?.logoUrl,
-        isVerified: p.seller?.isVerified ?? false,
+        id: line.id,
+        name: line.name,
+        logoUrl: line.logoUrl,
+        isVerified: line.isVerified,
         items: [],
       );
       _suppliers.add(supplier);
     }
-
-    final item = CartItem(
-      productId: p.id,
-      variantId: variant?.id,
-      name: p.name,
-      variantLabel: variant?.label(product.variationTypes),
-      imageUrl: variant?.imageUrl ?? p.imageUrl,
-      unit: p.unit,
-      currency: p.currency,
-      moq: p.moq,
-      priceTiers: p.priceTiers,
-      variantPrice: variant?.price,
-      quantity: quantity,
-    );
 
     final existing = supplier.items.where((i) => i.id == item.id).firstOrNull;
     if (existing != null) {
@@ -71,6 +57,57 @@ class CartProvider extends ChangeNotifier {
       supplier.items.add(item);
     }
     _changed();
+  }
+
+  /// One product choice as a seller group with a single line, without
+  /// touching the cart (used by Buy Now). Null if it has no store.
+  static CartSupplier? lineFor({
+    required ProductDetail product,
+    ProductVariant? variant,
+    required int quantity,
+  }) {
+    final p = product.summary;
+    final sellerId = p.sellerId;
+    if (sellerId == null) return null;
+    return CartSupplier(
+      id: sellerId,
+      name: p.seller?.displayName ?? 'Seller',
+      logoUrl: p.seller?.logoUrl,
+      isVerified: p.seller?.isVerified ?? false,
+      items: [
+        CartItem(
+          productId: p.id,
+          variantId: variant?.id,
+          name: p.name,
+          variantLabel: variant?.label(product.variationTypes),
+          imageUrl: variant?.imageUrl ?? p.imageUrl,
+          unit: p.unit,
+          currency: p.currency,
+          moq: p.moq,
+          priceTiers: p.priceTiers,
+          variantPrice: variant?.price,
+          quantity: quantity,
+        ),
+      ],
+    );
+  }
+
+  /// Several variations of one product as a single seller group (Buy Now).
+  static CartSupplier? linesFor({
+    required ProductDetail product,
+    required List<({ProductVariant? variant, int quantity})> lines,
+  }) {
+    CartSupplier? group;
+    for (final l in lines) {
+      final one = lineFor(product: product, variant: l.variant, quantity: l.quantity);
+      if (one == null) return null;
+      if (group == null) {
+        group = one;
+      } else {
+        group.items.addAll(one.items);
+      }
+    }
+    return group;
   }
 
   void setQuantity(CartItem item, int quantity) {

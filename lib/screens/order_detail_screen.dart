@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/screens/chat_screen.dart';
+import 'package:meet_my_app_buyer/models/chat.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:meet_my_app_buyer/core/api/api_client.dart';
@@ -107,8 +109,8 @@ class _OrderDetailViewState extends State<_OrderDetailView> {
     return Scaffold(
       backgroundColor: AppTheme.scaffoldBackground,
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
+        surfaceTintColor: AppTheme.primaryGold,
         title: Text(order?.orderNumber ?? 'Order',
             style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       ),
@@ -381,6 +383,31 @@ class _SellerSection extends StatelessWidget {
               ..showSnackBar(const SnackBar(content: Text('Phone number copied')));
           }),
         ],
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          height: 46,
+          child: OutlinedButton.icon(
+            onPressed: () => openChatWithStore(
+              context,
+              sellerId: seller.id,
+              about: ChatAttachment.order(ChatOrderCard(
+                id: order.id,
+                orderNumber: order.orderNumber,
+                status: order.status.value,
+                currency: order.currency,
+                total: order.total,
+              )),
+            ),
+            icon: const Icon(Icons.chat_bubble_outline, size: 18),
+            label: const Text('Message seller', style: TextStyle(fontWeight: FontWeight.w700)),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.textPrimary,
+              side: const BorderSide(color: AppTheme.hairline, width: 1.5),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+            ),
+          ),
+        ),
       ],
     );
   }

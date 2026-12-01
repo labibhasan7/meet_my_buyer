@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Meet My App</string>
+	<string>MeetMyProduct</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -66,6 +66,12 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connects to the MeetMyProduct server on your network during development.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose photos to send to sellers in chat.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Your location is used once to find your district, so nearby sellers can be shown first. Only the district is saved.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

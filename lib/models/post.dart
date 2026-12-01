@@ -97,6 +97,12 @@ class PostComment {
   final bool isMine;
   final bool canDelete;
 
+  /// The top-level comment this replies to (null for top-level comments).
+  final String? parentId;
+  final int likeCount;
+  final bool isLiked;
+  final int replyCount;
+
   const PostComment({
     required this.id,
     required this.body,
@@ -107,7 +113,27 @@ class PostComment {
     required this.authorIsSeller,
     required this.isMine,
     required this.canDelete,
+    this.parentId,
+    this.likeCount = 0,
+    this.isLiked = false,
+    this.replyCount = 0,
   });
+
+  PostComment copyWith({int? likeCount, bool? isLiked, int? replyCount}) => PostComment(
+        id: id,
+        body: body,
+        createdAt: createdAt,
+        authorId: authorId,
+        authorName: authorName,
+        authorLogoUrl: authorLogoUrl,
+        authorIsSeller: authorIsSeller,
+        isMine: isMine,
+        canDelete: canDelete,
+        parentId: parentId,
+        likeCount: likeCount ?? this.likeCount,
+        isLiked: isLiked ?? this.isLiked,
+        replyCount: replyCount ?? this.replyCount,
+      );
 
   factory PostComment.fromJson(Map<String, dynamic> j) {
     final author = j['author'] is Map ? Map<String, dynamic>.from(j['author'] as Map) : const <String, dynamic>{};
@@ -121,6 +147,10 @@ class PostComment {
       authorIsSeller: author['is_seller'] == true,
       isMine: j['is_mine'] == true,
       canDelete: j['can_delete'] == true,
+      parentId: _str(j['parent_id']),
+      likeCount: _int(j['like_count']),
+      isLiked: j['is_liked'] == true,
+      replyCount: _int(j['reply_count']),
     );
   }
 }

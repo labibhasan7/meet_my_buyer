@@ -27,12 +27,14 @@ class ApiException implements Exception {
 /// Supabase access token (when there is one) and normalises errors.
 ///
 /// Buyer app rule: never call /me, /orders (seller side), /products/mine,
-/// /uploads, /checkouts (seller side) or POST/PUT/DELETE /posts. Those create
-/// a seller account for the caller.
+/// /checkouts (seller side), /seller/... or POST/PUT/DELETE /posts. Those
+/// create a seller account for the caller. (/uploads/chat-image is fine.)
 class ApiClient {
   ApiClient({http.Client? httpClient}) : _http = httpClient ?? http.Client();
 
-  static const Duration _timeout = Duration(seconds: 30);
+  // The free Render server sleeps when idle and takes ~50s to wake up, so
+  // the first request after a quiet spell needs longer than usual.
+  static const Duration _timeout = Duration(seconds: 90);
 
   final http.Client _http;
 
@@ -69,12 +71,31 @@ class ApiClient {
         ));
   }
 
+  Future<dynamic> patch(String path, [Object? body]) {
+    return _send(() async => _http.patch(
+          _uri(path),
+          headers: await _headers(),
+          body: body == null ? null : jsonEncode(body),
+        ));
+  }
+
   Future<dynamic> put(String path, [Object? body]) {
     return _send(() async => _http.put(
           _uri(path),
           headers: await _headers(),
           body: body == null ? null : jsonEncode(body),
         ));
+  }
+
+  /// Uploads one file as multipart/form-data (field "file").
+  Future<dynamic> postFile(String path, http.MultipartFile file) {
+    return _send(() async {
+      final headers = await _headers()..remove('Content-Type');
+      final request = http.MultipartRequest('POST', _uri(path))
+        ..headers.addAll(headers)
+        ..files.add(file);
+      return http.Response.fromStream(await _http.send(request));
+    });
   }
 
   Future<dynamic> delete(String path) {

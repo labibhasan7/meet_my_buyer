@@ -5,6 +5,16 @@ class AppTheme {
   static const Color primaryGold = Color(0xFFFFD700);
   static const Color secondaryGold = Color(0xFFB8860B);
   
+  // Prices (tiers, totals): deep gold text on a soft yellow surface.
+  static const Color priceText = Color(0xFF6D5100);
+  static const Color priceSurface = Color(0xFFFFF8DC);
+  static const Color priceBorder = Color(0xFFF2E2A6);
+
+  // Product page: warm grey cards, soft yellow for the highlighted tier.
+  static const Color softSurface = Color(0xFFF5F3EF);
+  static const Color tierHighlight = Color(0xFFF6D55C);
+  static const Color hairline = Color(0xFFE6E2DA);
+
   // Background Colors
   static const Color scaffoldBackground = Color(0xFFF5F6FA);
   static const Color cardColor = Colors.white;
@@ -24,7 +34,9 @@ class AppTheme {
         surface: cardColor,
       ),
       appBarTheme: const AppBarTheme(
-        backgroundColor: Colors.white,
+        // Theme yellow on every screen's top bar.
+        backgroundColor: primaryGold,
+        surfaceTintColor: primaryGold,
         elevation: 0,
         iconTheme: IconThemeData(color: textPrimary),
         titleTextStyle: TextStyle(

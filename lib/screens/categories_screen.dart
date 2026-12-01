@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/theme/app_theme.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/category_tile.dart';
 import 'package:meet_my_app_buyer/models/product.dart';
 import 'package:meet_my_app_buyer/screens/search_results_screen.dart';
 import 'package:meet_my_app_buyer/services/catalog_service.dart';
@@ -28,8 +30,8 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
+        backgroundColor: AppTheme.primaryGold,
+        surfaceTintColor: AppTheme.primaryGold,
         title: const Text('Categories', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
       ),
       backgroundColor: Colors.white,
@@ -59,18 +61,30 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
           if (cats.isEmpty) {
             return const Center(child: Text('No categories yet.', style: TextStyle(color: Color(0xFF5F6368))));
           }
-          return ListView.separated(
+          return GridView.builder(
+            padding: const EdgeInsets.fromLTRB(12, 16, 12, 24),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 110,
+              mainAxisSpacing: 14,
+              crossAxisSpacing: 8,
+              childAspectRatio: 0.72,
+            ),
             itemCount: cats.length,
-            separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
-            itemBuilder: (context, i) => ListTile(
-              title: Text(cats[i].name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              trailing: Text(
-                cats[i].count == 1 ? '1 product' : '${cats[i].count} products',
-                style: const TextStyle(color: Color(0xFF5F6368), fontSize: 13),
-              ),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => SearchResultsScreen(category: cats[i].name)),
-              ),
+            itemBuilder: (context, i) => Column(
+              children: [
+                CategoryTile(
+                  name: cats[i].name,
+                  imageUrl: cats[i].imageUrl,
+                  size: 76,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => SearchResultsScreen(category: cats[i].name)),
+                  ),
+                ),
+                Text(
+                  cats[i].count == 1 ? '1 product' : '${cats[i].count} products',
+                  style: const TextStyle(color: Color(0xFF6B665E), fontSize: 11.5),
+                ),
+              ],
             ),
           );
         },

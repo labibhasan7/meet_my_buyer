@@ -22,7 +22,7 @@ class LoginRequired extends StatelessWidget {
   Widget build(BuildContext context) {
     if (context.watch<AuthProvider>().isSignedIn) return child;
     return Scaffold(
-      appBar: AppBar(title: Text(title), backgroundColor: Colors.white),
+      appBar: AppBar(title: Text(title), backgroundColor: AppTheme.primaryGold),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),

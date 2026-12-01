@@ -3,22 +3,29 @@ import 'package:intl/intl.dart';
 final NumberFormat _whole = NumberFormat('#,##0', 'en_US');
 final NumberFormat _cents = NumberFormat('#,##0.00', 'en_US');
 
-String currencySymbol(String currency) => currency.toUpperCase() == 'BDT' ? 'Tk' : currency.toUpperCase();
+String currencySymbol(String currency) => currency.toUpperCase() == 'BDT' ? '৳' : currency.toUpperCase();
 
-/// "Tk 1,250" or "Tk 12.50".
-String formatMoney(String currency, num amount) {
-  final isWhole = amount == amount.roundToDouble();
-  return '${currencySymbol(currency)} ${(isWhole ? _whole : _cents).format(amount)}';
+/// "৳150,000" (symbol attached); other currencies keep a space: "USD 10".
+String _withSymbol(String currency, String amount) {
+  final symbol = currencySymbol(currency);
+  return symbol.length == 1 ? '$symbol$amount' : '$symbol $amount';
 }
 
-/// "Tk 40 - 50", "Tk 40", or "Price on request".
+/// "1,250" or "12.50" (no currency symbol).
+String formatAmount(num amount) =>
+    (amount == amount.roundToDouble() ? _whole : _cents).format(amount);
+
+/// "৳1,250" or "৳12.50".
+String formatMoney(String currency, num amount) => _withSymbol(currency, formatAmount(amount));
+
+/// "৳40 - 50", "৳40", or "Price on request".
 String formatPriceRange(String currency, double? min, double? max) {
   if (min == null) return 'Price on request';
   if (max == null || max == min) return formatMoney(currency, min);
-  // Both ends use the same style: "Tk 10.00 - 12.50", not "Tk 10 - 12.50".
+  // Both ends use the same style: "৳10.00 - 12.50", not "৳10 - 12.50".
   final whole = min == min.roundToDouble() && max == max.roundToDouble();
   final f = whole ? _whole : _cents;
-  return '${currencySymbol(currency)} ${f.format(min)} - ${f.format(max)}';
+  return _withSymbol(currency, '${f.format(min)} - ${f.format(max)}');
 }
 
 /// Short unit: "Pieces [pcs]" -> "pcs"; anything else as is; null -> "units".
