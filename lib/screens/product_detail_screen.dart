@@ -363,8 +363,8 @@ class _SectionTitle extends StatelessWidget {
   }
 }
 
-/// One card per price tier: price (theme gold) over its quantity range, all
-/// cards alike. Products without tiers show their price range in one card.
+/// One card per price tier: price over its quantity range on brand yellow,
+/// all cards alike. Products without tiers show their price range in one card.
 class _PriceTiers extends StatelessWidget {
   final ProductDetail product;
   const _PriceTiers({required this.product});
@@ -382,13 +382,15 @@ class _PriceTiers extends StatelessWidget {
     }
 
     Widget card(int i) {
-      // Every tier looks the same: soft yellow card, prices in the theme's gold.
+      // Every tier looks the same: a brand-yellow card with dark text.
       return Container(
-        padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+        padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
         decoration: BoxDecoration(
-          color: AppTheme.priceSurface,
-          border: Border.all(color: AppTheme.priceBorder),
-          borderRadius: BorderRadius.circular(14),
+          color: AppTheme.brand,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: [
+            BoxShadow(color: AppTheme.brand.withValues(alpha: 0.35), blurRadius: 10, offset: const Offset(0, 3)),
+          ],
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -398,15 +400,15 @@ class _PriceTiers extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Text(
                 cards[i].$1,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: AppTheme.priceText),
+                style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
               ),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 4),
             Text(
               cards[i].$2,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: Color(0xFF6B665E)),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFF3D3420)),
             ),
           ],
         ),
@@ -427,12 +429,13 @@ class _PriceTiers extends StatelessWidget {
       );
     }
     return SizedBox(
-      height: 66,
+      height: 84,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        clipBehavior: Clip.none,
         itemCount: cards.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (_, i) => SizedBox(width: 118, child: card(i)),
+        itemBuilder: (_, i) => SizedBox(width: 124, child: card(i)),
       ),
     );
   }

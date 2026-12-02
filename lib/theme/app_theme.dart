@@ -13,6 +13,9 @@ class AppTheme {
   // Product page: warm grey cards, soft yellow for the highlighted tier.
   static const Color softSurface = Color(0xFFF5F3EF);
   static const Color tierHighlight = Color(0xFFF6D55C);
+
+  /// Brand yellow, same as the seller app (#FADB2A).
+  static const Color brand = Color(0xFFFADB2A);
   static const Color hairline = Color(0xFFE6E2DA);
 
   // Background Colors
