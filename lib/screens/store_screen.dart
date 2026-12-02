@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:meet_my_app_buyer/screens/chat_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:meet_my_app_buyer/models/store.dart';
 import 'package:meet_my_app_buyer/screens/product_detail_screen.dart' show StoreAvatar;
@@ -11,6 +10,7 @@ import 'package:meet_my_app_buyer/widgets/catalog/cart_button.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/network_image_box.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/paged_product_grid.dart';
 import 'package:meet_my_app_buyer/widgets/discover/paged_post_list.dart';
+import 'package:meet_my_app_buyer/widgets/store_social_bar.dart';
 
 /// A seller's public store page: profile and active products. Needs login.
 class StoreScreen extends StatelessWidget {
@@ -175,21 +175,7 @@ class _StoreHeader extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: ElevatedButton.icon(
-                    onPressed: () => openChatWithStore(context, sellerId: store.id),
-                    icon: const Icon(Icons.chat_bubble_outline, size: 18),
-                    label: const Text('Message', style: TextStyle(fontWeight: FontWeight.w800)),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.tierHighlight,
-                      foregroundColor: AppTheme.textPrimary,
-                      elevation: 0,
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                  ),
-                ),
+                StoreSocialBar(sellerId: store.id),
                 if (store.about != null) ...[
                   const SizedBox(height: 14),
                   Text(store.about!, style: const TextStyle(fontSize: 14, height: 1.5, color: Color(0xFF3C4043))),
