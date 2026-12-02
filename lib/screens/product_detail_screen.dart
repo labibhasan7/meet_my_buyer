@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/core/share_product.dart';
 import 'package:meet_my_app_buyer/screens/chat_screen.dart';
 import 'package:meet_my_app_buyer/models/chat.dart';
 import 'package:meet_my_app_buyer/core/format.dart';
@@ -33,14 +34,33 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
   final _catalog = CatalogService();
   late Future<ProductDetail> _future;
 
+  /// The loaded product (for Share).
+  ProductDetail? _loaded;
+
   @override
   void initState() {
     super.initState();
-    _future = _catalog.getProduct(widget.productId);
+    _future = _load();
   }
 
-  void _reload() =>
-      setState(() => _future = _catalog.getProduct(widget.productId));
+  Future<ProductDetail> _load() => _catalog.getProduct(widget.productId).then((p) {
+        if (mounted) setState(() => _loaded = p);
+        return p;
+      });
+
+  void _reload() => setState(() => _future = _load());
+
+  void _share(BuildContext btnContext) {
+    final p = _loaded?.summary ?? widget.preview;
+    if (p == null) return;
+    shareProduct(
+      btnContext,
+      productId: widget.productId,
+      name: p.name,
+      price: '${p.priceLabel} / ${shortUnit(p.unit)}',
+      moq: formatQuantity(p.moq, p.unit),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,9 +83,20 @@ class _ProductDetailScreenState extends State<ProductDetailScreen> {
           'Product',
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
         ),
-        actions: const [
-          Center(child: _RoundButton(tooltip: 'Cart', child: CartButton(color: AppTheme.textPrimary))),
-          SizedBox(width: 12),
+        actions: [
+          if (_loaded != null || widget.preview != null)
+            Builder(
+              builder: (btnContext) => Center(
+                child: _RoundButton(
+                  tooltip: 'Share',
+                  onTap: () => _share(btnContext),
+                  child: const Icon(Icons.share_outlined, size: 20, color: AppTheme.textPrimary),
+                ),
+              ),
+            ),
+          const SizedBox(width: 8),
+          const Center(child: _RoundButton(tooltip: 'Cart', child: CartButton(color: AppTheme.textPrimary))),
+          const SizedBox(width: 12),
         ],
       ),
       body: FutureBuilder<ProductDetail>(

@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/screens/product_detail_screen.dart';
 import 'package:meet_my_app_buyer/providers/buyer_profile_provider.dart';
 import 'package:meet_my_app_buyer/providers/chat_provider.dart';
 import 'package:meet_my_app_buyer/screens/cart.dart';
@@ -36,7 +38,18 @@ class _MainScreenState extends State<MainScreen> {
     MainScreen.selectedTab.addListener(_onTabChanged);
     _profile = context.read<BuyerProfileProvider>();
     _profile.addListener(_maybeOnboard);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _maybeOnboard());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeOnboard();
+      _openSharedProduct();
+    });
+  }
+
+  /// A shared product link (`https://…/?product=ID`) opens that product.
+  void _openSharedProduct() {
+    if (!kIsWeb) return;
+    final id = Uri.base.queryParameters['product'];
+    if (id == null || id.isEmpty || !mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => ProductDetailScreen(productId: id)));
   }
 
   @override
