@@ -80,6 +80,9 @@ class _CheckoutState extends State<Checkout> {
   @override
   void dispose() {
     _checkoutDebounce?.cancel();
+    // Leaving checkout: sellers whose order wasn't placed see an incomplete
+    // order now (placed ones are already closed on the server, so unaffected).
+    unawaited(_orders.leaveCheckout([for (final g in _groups) g.supplier.id]));
     for (final c in [_name, _phone, _company, _address]) {
       c.dispose();
     }

@@ -30,6 +30,18 @@ class OrderService {
     }
   }
 
+  /// Tells the server the buyer left checkout: checkouts with these sellers
+  /// that weren't ordered become "incomplete orders" for the seller right
+  /// away. Best effort: never throws.
+  Future<void> leaveCheckout(List<String> sellerIds) async {
+    if (sellerIds.isEmpty) return;
+    try {
+      await _client.post('/buyer/checkouts/leave', {'seller_ids': sellerIds});
+    } catch (e) {
+      debugPrint('leaveCheckout ignored error: $e');
+    }
+  }
+
   /// Places one order with one seller. The server prices it.
   Future<BuyerOrder> placeOrder({
     required String sellerId,
