@@ -9,6 +9,7 @@ import 'package:meet_my_app_buyer/screens/notifications_screen.dart';
 import 'package:meet_my_app_buyer/screens/onboarding_screen.dart' show loadInterestChoices;
 import 'package:meet_my_app_buyer/screens/profile/complain_screen.dart';
 import 'package:meet_my_app_buyer/screens/profile/help_screen.dart';
+import 'package:meet_my_app_buyer/screens/rfq/my_rfqs_screen.dart';
 import 'package:meet_my_app_buyer/services/location_service.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/category_tile.dart';
@@ -209,6 +210,13 @@ class _AccountCard extends StatelessWidget {
             color: Colors.white,
             child: Column(
               children: [
+                _MenuRow(
+                  icon: Icons.request_quote_outlined,
+                  title: 'My RFQs',
+                  subtitle: 'Ask sellers for a price on what you need',
+                  onTap: () => open(const MyRfqsScreen()),
+                ),
+                const Divider(height: 1, color: AppTheme.hairline),
                 _MenuRow(
                   icon: Icons.location_on_outlined,
                   title: 'Addresses',

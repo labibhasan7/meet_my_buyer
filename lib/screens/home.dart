@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:meet_my_app_buyer/screens/rfq/my_rfqs_screen.dart';
 import 'package:meet_my_app_buyer/providers/auth_provider.dart';
 import 'package:meet_my_app_buyer/providers/buyer_profile_provider.dart';
 import 'package:provider/provider.dart';
@@ -57,6 +58,7 @@ class _HomeScreenState extends State<HomeScreen> {
               },
             ),
           ),
+        if (_tab == _HomeTab.products) const SliverToBoxAdapter(child: _RfqBanner()),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
@@ -249,6 +251,71 @@ class _CategoryStrip extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// "Can't find it? Request a quote" — opens the RFQ form.
+class _RfqBanner extends StatelessWidget {
+  const _RfqBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
+      child: Material(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () async {
+            final rfq = await openCreateRfq(context);
+            if (rfq != null && context.mounted) {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: const Text('RFQ posted. Sellers will message you with offers.'),
+                  action: SnackBarAction(
+                    label: 'My RFQs',
+                    onPressed: () =>
+                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyRfqsScreen())),
+                  ),
+                ),
+              );
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppTheme.hairline),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(color: AppTheme.brand, borderRadius: BorderRadius.circular(12)),
+                  child: const Icon(Icons.request_quote_outlined, color: AppTheme.textPrimary),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Request a quote',
+                          style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: AppTheme.textPrimary)),
+                      SizedBox(height: 2),
+                      Text('Tell sellers what you need and your target price',
+                          style: TextStyle(fontSize: 12.5, color: Color(0xFF5F6368))),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: Color(0xFF80868B)),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }
