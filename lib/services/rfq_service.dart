@@ -3,7 +3,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:meet_my_app_buyer/core/api/api_client.dart';
 import 'package:meet_my_app_buyer/models/rfq.dart';
 
-/// The buyer's RFQs (/buyer/rfqs). Sellers of the chosen category see them
+/// The buyer's RFQs (/buyer/rfqs). All sellers see them
 /// and reply by chat.
 class RfqService {
   RfqService({ApiClient? client}) : _client = client ?? ApiClient();

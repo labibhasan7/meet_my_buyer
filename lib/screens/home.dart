@@ -269,21 +269,7 @@ class _RfqBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
-          onTap: () async {
-            final rfq = await openCreateRfq(context);
-            if (rfq != null && context.mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                SnackBar(
-                  content: const Text('RFQ posted. Sellers will message you with offers.'),
-                  action: SnackBarAction(
-                    label: 'My RFQs',
-                    onPressed: () =>
-                        Navigator.of(context).push(MaterialPageRoute(builder: (_) => const MyRfqsScreen())),
-                  ),
-                ),
-              );
-            }
-          },
+          onTap: () => openCreateRfq(context),
           child: Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(

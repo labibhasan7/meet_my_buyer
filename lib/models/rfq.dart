@@ -1,4 +1,4 @@
-/// A buyer's request for quotation, sent to sellers of that category.
+/// A buyer's request for quotation, shown to all sellers.
 class Rfq {
   final String id;
   final String category;

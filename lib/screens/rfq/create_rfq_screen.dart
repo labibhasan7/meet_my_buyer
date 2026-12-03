@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:meet_my_app_buyer/models/product.dart' show Category;
 import 'package:meet_my_app_buyer/models/rfq.dart';
 import 'package:meet_my_app_buyer/providers/auth_provider.dart';
@@ -8,6 +9,15 @@ import 'package:meet_my_app_buyer/services/catalog_service.dart';
 import 'package:meet_my_app_buyer/services/rfq_service.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
 import 'package:provider/provider.dart';
+
+// Palette for the RFQ screens.
+const Color kRfqBg = Color(0xFFFAF7EF);
+const Color kRfqInk = Color(0xFF3A2E06);
+const Color kRfqSub = Color(0xFF6E6350);
+const Color kRfqBorder = Color(0xFFEDE6D6);
+const Color kRfqYellow = AppTheme.brand;
+const Color kRfqYellowSoft = Color(0xFFFEF9E3);
+const Color kRfqYellowLine = Color(0xFFE9CF62);
 
 /// Post an RFQ: category, product name, photo, quantity and target price
 /// per piece. Pops with the created [Rfq].
@@ -19,6 +29,8 @@ class CreateRfqScreen extends StatefulWidget {
 }
 
 class _CreateRfqScreenState extends State<CreateRfqScreen> {
+  static const int _maxName = 200;
+
   final _formKey = GlobalKey<FormState>();
   final _nameCtrl = TextEditingController();
   final _qtyCtrl = TextEditingController();
@@ -30,17 +42,14 @@ class _CreateRfqScreenState extends State<CreateRfqScreen> {
   XFile? _photo;
   Uint8List? _photoBytes;
   bool _submitting = false;
-  String? _error;
   bool _photoMissing = false;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _qtyCtrl.addListener(_refresh);
-    _priceCtrl.addListener(_refresh);
+    _nameCtrl.addListener(() => setState(() {}));
   }
-
-  void _refresh() => setState(() {});
 
   @override
   void dispose() {
@@ -91,149 +100,139 @@ class _CreateRfqScreenState extends State<CreateRfqScreen> {
     }
   }
 
-  InputDecoration _decoration(String label, {String? hint, String? prefix, String? suffix}) {
-    OutlineInputBorder border(Color c) =>
-        OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c));
-    return InputDecoration(
-      labelText: label,
-      hintText: hint,
-      prefixText: prefix,
-      suffixText: suffix,
-      filled: true,
-      fillColor: const Color(0xFFF8F9FA),
-      border: border(const Color(0xFFDADCE0)),
-      enabledBorder: border(const Color(0xFFDADCE0)),
-      focusedBorder: border(AppTheme.secondaryGold),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final qty = int.tryParse(_qtyCtrl.text.trim());
-    final price = double.tryParse(_priceCtrl.text.trim());
-    final total = qty != null && price != null ? qty * price : null;
-
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: kRfqBg,
       appBar: AppBar(
-        backgroundColor: AppTheme.brand,
-        title: const Text('Request a quote', style: TextStyle(fontWeight: FontWeight.w800)),
+        backgroundColor: kRfqYellow,
+        surfaceTintColor: Colors.transparent,
+        foregroundColor: kRfqInk,
+        titleSpacing: 4,
+        title: const Text('Request a quote', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 19)),
       ),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 560),
-            child: Form(
-              key: _formKey,
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                children: [
-                  const Text(
-                    'Tell sellers what you need. Sellers of this category will see your request and message you with an offer.',
-                    style: TextStyle(fontSize: 13.5, height: 1.45, color: Color(0xFF5F6368)),
-                  ),
-                  const SizedBox(height: 18),
-                  if (_error != null)
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 14),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFDECEA),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFF5C2BE)),
-                      ),
-                      child: Text(_error!, style: const TextStyle(color: Color(0xFFB3261E), fontSize: 13)),
-                    ),
-                  FutureBuilder<List<Category>>(
-                    future: _categories,
-                    builder: (context, snap) {
-                      final names = (snap.data ?? const <Category>[]).map((c) => c.name).toList();
-                      return DropdownButtonFormField<String>(
-                        initialValue: _category,
-                        isExpanded: true,
-                        decoration: _decoration(
-                          'Category',
-                          hint: snap.connectionState == ConnectionState.waiting ? 'Loading…' : 'Choose a category',
+            child: Column(
+              children: [
+                Expanded(
+                  child: Form(
+                    key: _formKey,
+                    child: ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+                      children: [
+                        const Text(
+                          "Tell sellers what you need. They'll message you with an offer.",
+                          style: TextStyle(fontSize: 14, height: 1.45, color: kRfqSub),
                         ),
-                        items: [for (final n in names) DropdownMenuItem(value: n, child: Text(n))],
-                        onChanged: _submitting ? null : (v) => setState(() => _category = v),
-                        validator: (v) => v == null ? 'Choose a category' : null,
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    controller: _nameCtrl,
-                    enabled: !_submitting,
-                    maxLength: 200,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: _decoration('Product name', hint: 'e.g. Cotton T-shirt, round neck'),
-                    validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the product name' : null,
-                  ),
-                  const SizedBox(height: 6),
-                  const Text('Product image', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
-                  const SizedBox(height: 8),
-                  _PhotoBox(bytes: _photoBytes, missing: _photoMissing, onTap: _submitting ? null : _pickPhoto),
-                  const SizedBox(height: 18),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _qtyCtrl,
-                          enabled: !_submitting,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                          decoration: _decoration('Product amount', hint: 'e.g. 500', suffix: 'pcs'),
-                          validator: (v) {
-                            final n = int.tryParse((v ?? '').trim());
-                            if (n == null || n <= 0) return 'Enter how many';
-                            return null;
+                        const SizedBox(height: 20),
+                        if (_error != null) _ErrorBox(_error!),
+                        const _Label('Category'),
+                        FutureBuilder<List<Category>>(
+                          future: _categories,
+                          builder: (context, snap) {
+                            final names = (snap.data ?? const <Category>[]).map((c) => c.name).toList();
+                            return DropdownButtonFormField<String>(
+                              initialValue: _category,
+                              isExpanded: true,
+                              icon: const Icon(Icons.keyboard_arrow_down_rounded, color: kRfqInk),
+                              borderRadius: BorderRadius.circular(12),
+                              dropdownColor: Colors.white,
+                              style: const TextStyle(fontSize: 15, color: kRfqInk),
+                              decoration: rfqInput(
+                                snap.connectionState == ConnectionState.waiting ? 'Loading…' : 'Choose a category',
+                                hintDark: true,
+                              ),
+                              items: [for (final n in names) DropdownMenuItem(value: n, child: Text(n))],
+                              onChanged: _submitting ? null : (v) => setState(() => _category = v),
+                              validator: (v) => v == null ? 'Choose a category' : null,
+                            );
                           },
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _priceCtrl,
+                        const SizedBox(height: 18),
+                        _Label('Product name', trailing: '${_nameCtrl.text.length}/$_maxName'),
+                        TextFormField(
+                          controller: _nameCtrl,
                           enabled: !_submitting,
-                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                          inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
-                          decoration: _decoration('Target price', hint: 'per piece', prefix: '৳ '),
-                          validator: (v) {
-                            final n = double.tryParse((v ?? '').trim());
-                            if (n == null || n <= 0) return 'Enter a price';
-                            return null;
-                          },
+                          textCapitalization: TextCapitalization.sentences,
+                          inputFormatters: [LengthLimitingTextInputFormatter(_maxName)],
+                          style: const TextStyle(fontSize: 15, color: kRfqInk),
+                          decoration: rfqInput('e.g. Wireless earbuds'),
+                          validator: (v) => (v ?? '').trim().isEmpty ? 'Enter the product name' : null,
                         ),
-                      ),
-                    ],
-                  ),
-                  if (total != null && total > 0) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      'Target total: ৳ ${_money(total)}',
-                      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppTheme.priceText),
+                        const SizedBox(height: 18),
+                        const _Label('Product photo'),
+                        _PhotoBox(bytes: _photoBytes, missing: _photoMissing, onTap: _submitting ? null : _pickPhoto),
+                        const SizedBox(height: 18),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const _Label('Quantity'),
+                                  TextFormField(
+                                    controller: _qtyCtrl,
+                                    enabled: !_submitting,
+                                    keyboardType: TextInputType.number,
+                                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                    style: const TextStyle(fontSize: 15, color: kRfqInk),
+                                    decoration: rfqInput('e.g. 500'),
+                                    validator: (v) {
+                                      final n = int.tryParse((v ?? '').trim());
+                                      return n == null || n <= 0 ? 'Enter how many' : null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const _Label('Target price'),
+                                  TextFormField(
+                                    controller: _priceCtrl,
+                                    enabled: !_submitting,
+                                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                                    inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.]'))],
+                                    style: const TextStyle(fontSize: 15, color: kRfqInk),
+                                    decoration: rfqInput('Per unit').copyWith(
+                                      prefixIcon: const Padding(
+                                        padding: EdgeInsets.only(left: 16, right: 8),
+                                        child: Text('৳',
+                                            style: TextStyle(
+                                                fontSize: 16, fontWeight: FontWeight.w700, color: kRfqInk)),
+                                      ),
+                                      prefixIconConstraints: const BoxConstraints(minWidth: 0, minHeight: 0),
+                                    ),
+                                    validator: (v) {
+                                      final n = double.tryParse((v ?? '').trim());
+                                      return n == null || n <= 0 ? 'Enter a price' : null;
+                                    },
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
-                  ],
-                  const SizedBox(height: 24),
-                  SizedBox(
-                    height: 50,
-                    child: ElevatedButton(
-                      onPressed: _submitting ? null : _submit,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppTheme.brand,
-                        foregroundColor: AppTheme.textPrimary,
-                        elevation: 0,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                      ),
-                      child: _submitting
-                          ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Post RFQ', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
-                    ),
                   ),
-                ],
-              ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                  child: RfqButton(
+                    label: 'Post RFQ',
+                    busy: _submitting,
+                    onPressed: _submit,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -242,7 +241,96 @@ class _CreateRfqScreenState extends State<CreateRfqScreen> {
   }
 }
 
-String _money(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
+/// White rounded field with a soft beige border, as in the RFQ design.
+InputDecoration rfqInput(String hint, {bool hintDark = false}) {
+  OutlineInputBorder border(Color c, [double w = 1.2]) =>
+      OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c, width: w));
+  return InputDecoration(
+    hintText: hint,
+    hintStyle: TextStyle(fontSize: 15, color: hintDark ? kRfqInk : const Color(0xFF9A907C)),
+    filled: true,
+    fillColor: Colors.white,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+    border: border(kRfqBorder),
+    enabledBorder: border(kRfqBorder),
+    disabledBorder: border(kRfqBorder),
+    focusedBorder: border(kRfqYellowLine, 1.6),
+    errorBorder: border(const Color(0xFFD93025)),
+    focusedErrorBorder: border(const Color(0xFFD93025), 1.6),
+  );
+}
+
+/// Big yellow (or white) rounded button used on the RFQ screens.
+class RfqButton extends StatelessWidget {
+  final String label;
+  final VoidCallback? onPressed;
+  final bool busy;
+  final bool primary;
+  const RfqButton({super.key, required this.label, required this.onPressed, this.busy = false, this.primary = true});
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 54,
+      child: ElevatedButton(
+        onPressed: busy ? null : onPressed,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: primary ? kRfqYellow : Colors.white,
+          disabledBackgroundColor: primary ? kRfqYellow.withValues(alpha: 0.6) : Colors.white,
+          foregroundColor: kRfqInk,
+          elevation: primary ? 2 : 0,
+          shadowColor: kRfqYellow.withValues(alpha: 0.5),
+          side: primary ? null : const BorderSide(color: kRfqBorder, width: 1.2),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        child: busy
+            ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.4, color: kRfqInk))
+            : Text(label, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+      ),
+    );
+  }
+}
+
+class _Label extends StatelessWidget {
+  final String text;
+  final String? trailing;
+  const _Label(this.text, {this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(text, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: kRfqInk)),
+          ),
+          if (trailing != null) Text(trailing!, style: const TextStyle(fontSize: 13, color: kRfqSub)),
+        ],
+      ),
+    );
+  }
+}
+
+class _ErrorBox extends StatelessWidget {
+  final String message;
+  const _ErrorBox(this.message);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEA),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF5C2BE)),
+      ),
+      child: Text(message, style: const TextStyle(color: Color(0xFFB3261E), fontSize: 13.5)),
+    );
+  }
+}
 
 class _PhotoBox extends StatelessWidget {
   final Uint8List? bytes;
@@ -252,45 +340,56 @@ class _PhotoBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = missing ? const Color(0xFFD93025) : kRfqYellowLine;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
+        GestureDetector(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
-          child: Container(
-            height: 150,
-            width: double.infinity,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: const Color(0xFFF8F9FA),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: missing ? const Color(0xFFB3261E) : const Color(0xFFDADCE0)),
-            ),
-            child: bytes == null
-                ? const Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.add_photo_alternate_outlined, size: 32, color: Color(0xFF5F6368)),
-                      SizedBox(height: 6),
-                      Text('Add a photo of the product', style: TextStyle(color: Color(0xFF5F6368))),
-                    ],
-                  )
-                : Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Image.memory(bytes!, fit: BoxFit.cover),
-                      const Positioned(
-                        right: 8,
-                        bottom: 8,
-                        child: Chip(
-                          avatar: Icon(Icons.edit, size: 16),
-                          label: Text('Change'),
-                          visualDensity: VisualDensity.compact,
+          child: CustomPaint(
+            foregroundPainter: bytes == null ? RfqDashedBorder(color: color, radius: 14) : null,
+            child: Container(
+              height: 170,
+              width: double.infinity,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: kRfqYellowSoft,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: bytes == null
+                  ? const Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.photo_camera_outlined, size: 30, color: kRfqInk),
+                        SizedBox(height: 10),
+                        Text('Add a photo',
+                            style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: kRfqInk)),
+                      ],
+                    )
+                  : Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Image.memory(bytes!, fit: BoxFit.cover),
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+                            child: const Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.edit_outlined, size: 15, color: kRfqInk),
+                                SizedBox(width: 4),
+                                Text('Change',
+                                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: kRfqInk)),
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+            ),
           ),
         ),
         if (missing)
@@ -302,3 +401,30 @@ class _PhotoBox extends StatelessWidget {
     );
   }
 }
+
+/// Dashed rounded-rectangle outline.
+class RfqDashedBorder extends CustomPainter {
+  final Color color;
+  final double radius;
+  const RfqDashedBorder({required this.color, this.radius = 12});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    final path = Path()
+      ..addRRect(RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius)).deflate(0.75));
+    for (final metric in path.computeMetrics()) {
+      for (var d = 0.0; d < metric.length; d += 9) {
+        canvas.drawPath(metric.extractPath(d, d + 5), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(RfqDashedBorder old) => old.color != color || old.radius != radius;
+}
+
+String rfqMoney(num v) => NumberFormat('#,##0.##').format(v);

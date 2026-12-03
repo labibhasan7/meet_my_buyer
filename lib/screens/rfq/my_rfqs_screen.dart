@@ -3,14 +3,31 @@ import 'package:intl/intl.dart';
 import 'package:meet_my_app_buyer/models/rfq.dart';
 import 'package:meet_my_app_buyer/screens/auth/login_screen.dart';
 import 'package:meet_my_app_buyer/screens/rfq/create_rfq_screen.dart';
+import 'package:meet_my_app_buyer/screens/rfq/rfq_posted_screen.dart';
 import 'package:meet_my_app_buyer/services/rfq_service.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
 
-/// Logs in if needed, then opens the RFQ form. Returns the new RFQ, if any.
-Future<Rfq?> openCreateRfq(BuildContext context) async {
-  if (!await requireLogin(context, reason: 'Log in to request a quote.')) return null;
-  if (!context.mounted) return null;
-  return Navigator.of(context).push<Rfq>(MaterialPageRoute(builder: (_) => const CreateRfqScreen()));
+/// Logs in if needed, then opens the RFQ form, followed by the "Your request
+/// is live" screen. Returns true if at least one RFQ was posted.
+/// [fromMyRfqs]: already on My RFQs, so "View my requests" just goes back.
+Future<bool> openCreateRfq(BuildContext context, {bool fromMyRfqs = false}) async {
+  if (!await requireLogin(context, reason: 'Log in to request a quote.')) return false;
+  if (!context.mounted) return false;
+  final navigator = Navigator.of(context);
+  var posted = false;
+  while (true) {
+    final rfq = await navigator.push<Rfq>(MaterialPageRoute(builder: (_) => const CreateRfqScreen()));
+    if (rfq == null) return posted;
+    posted = true;
+    final action = await navigator.push<RfqPostedAction>(
+      MaterialPageRoute(builder: (_) => RfqPostedScreen(rfq: rfq), fullscreenDialog: true),
+    );
+    if (action == RfqPostedAction.postAnother) continue;
+    if (action == RfqPostedAction.viewRequests && !fromMyRfqs) {
+      navigator.push(MaterialPageRoute(builder: (_) => const MyRfqsScreen()));
+    }
+    return posted;
+  }
 }
 
 /// The buyer's RFQs: open ones can be closed once they found a seller.
@@ -47,12 +64,8 @@ class _MyRfqsScreenState extends State<MyRfqsScreen> {
   }
 
   Future<void> _create() async {
-    final rfq = await openCreateRfq(context);
-    if (rfq == null || !mounted) return;
-    setState(() => _items = [rfq, ...?_items]);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('RFQ posted. Sellers will message you with offers.')),
-    );
+    final posted = await openCreateRfq(context, fromMyRfqs: true);
+    if (posted && mounted) _load();
   }
 
   Future<void> _close(Rfq rfq) async {
