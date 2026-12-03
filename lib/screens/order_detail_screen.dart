@@ -305,35 +305,98 @@ class _StatusSection extends StatelessWidget {
           Text('Reason: $reason', style: const TextStyle(fontSize: 13.5, height: 1.45, color: Color(0xFF3C4043))),
         ],
         const SizedBox(height: 12),
-        for (final (label, at) in steps)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
+        for (var i = 0; i < steps.length; i++)
+          _TimelineStep(
+            label: steps[i].$1,
+            time: steps[i].$2 != null ? _dateTime.format(steps[i].$2!) : null,
+            isLast: i == steps.length - 1,
+            // The line above a step is filled once that step has happened.
+            done: steps[i].$2 != null,
+            nextDone: i + 1 < steps.length && steps[i + 1].$2 != null,
+          ),
+      ],
+    );
+  }
+}
+
+/// One row of the order tracking timeline: a dot, the line joining it to the
+/// next step, the step name and when it happened.
+class _TimelineStep extends StatelessWidget {
+  static const Color _doneColor = Color(0xFF1E6B4A);
+  static const Color _todoColor = Color(0xFFDADCE0);
+
+  final String label;
+  final String? time;
+  final bool isLast;
+  final bool done;
+  final bool nextDone;
+
+  const _TimelineStep({
+    required this.label,
+    required this.time,
+    required this.isLast,
+    required this.done,
+    required this.nextDone,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            width: 22,
+            child: Column(
               children: [
                 Container(
-                  width: 10,
-                  height: 10,
+                  width: 18,
+                  height: 18,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: at != null ? AppTheme.secondaryGold : Colors.white,
-                    border: Border.all(color: at != null ? AppTheme.secondaryGold : const Color(0xFFDADCE0), width: 2),
+                    color: done ? _doneColor : Colors.white,
+                    border: Border.all(color: done ? _doneColor : _todoColor, width: 2.5),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(label,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: at != null ? FontWeight.w600 : FontWeight.normal,
-                        color: at != null ? AppTheme.textPrimary : const Color(0xFF80868B),
-                      )),
-                ),
-                Text(at != null ? _dateTime.format(at) : '-',
-                    style: const TextStyle(fontSize: 12.5, color: Color(0xFF5F6368))),
+                if (!isLast)
+                  Expanded(
+                    child: Container(
+                      width: 3,
+                      margin: const EdgeInsets.symmetric(vertical: 2),
+                      decoration: BoxDecoration(
+                        color: nextDone ? _doneColor : _todoColor,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
-      ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(bottom: isLast ? 0 : 22),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        height: 1.2,
+                        fontWeight: done ? FontWeight.w700 : FontWeight.w500,
+                        color: done ? AppTheme.textPrimary : const Color(0xFF80868B),
+                      ),
+                    ),
+                  ),
+                  Text(time ?? '-', style: const TextStyle(fontSize: 12.5, height: 1.4, color: Color(0xFF5F6368))),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
