@@ -7,6 +7,7 @@ import 'package:meet_my_app_buyer/providers/chat_provider.dart';
 import 'package:meet_my_app_buyer/providers/notification_provider.dart';
 import 'package:meet_my_app_buyer/providers/order_provider.dart';
 import 'package:meet_my_app_buyer/providers/wishlist_provider.dart';
+import 'package:meet_my_app_buyer/screens/auth/login_screen.dart';
 import 'package:meet_my_app_buyer/screens/navbar.dart';
 import 'package:meet_my_app_buyer/theme/app_theme.dart';
 import 'package:provider/provider.dart';
@@ -55,6 +56,15 @@ class MyApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: const MainScreen(),
+      // After opening a "reset password" email link, ask for the new
+      // password before anything else. Its own Navigator provides the
+      // Overlay text fields need.
+      builder: (context, child) {
+        if (!context.watch<AuthProvider>().needsNewPassword) return child!;
+        return Navigator(
+          onGenerateRoute: (_) => MaterialPageRoute(builder: (_) => const SetNewPasswordScreen()),
+        );
+      },
     );
   }
 }

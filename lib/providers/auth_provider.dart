@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:meet_my_app_buyer/models/buyer_details.dart';
 import 'package:meet_my_app_buyer/services/auth_service.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthState;
+import 'package:supabase_flutter/supabase_flutter.dart' show AuthChangeEvent, AuthState;
 
 /// Owns the buyer's login session and saved checkout details.
 ///
@@ -49,8 +49,48 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// True after the buyer opened a "reset password" link: they are logged
+  /// in and should choose a new password.
+  bool _needsNewPassword = false;
+  bool get needsNewPassword => _needsNewPassword && isSignedIn;
+
   void _onAuthStateChange(AuthState state) {
     if (state.session != null) _linkError = null;
+    if (state.event == AuthChangeEvent.passwordRecovery) _needsNewPassword = true;
+    if (state.session == null) _needsNewPassword = false;
+    notifyListeners();
+  }
+
+  Future<String?> signInWithPassword(String email, String password) {
+    _linkError = null;
+    return _run(() => _authService.signInWithPassword(email, password));
+  }
+
+  /// Returns (error, confirmEmail): confirmEmail is true when the account was
+  /// created but Supabase wants the email confirmed before logging in.
+  Future<(String?, bool)> signUpWithPassword(String email, String password) async {
+    _linkError = null;
+    var loggedIn = false;
+    final error = await _run(() async {
+      loggedIn = await _authService.signUpWithPassword(email, password);
+    });
+    return (error, error == null && !loggedIn);
+  }
+
+  Future<String?> sendPasswordReset(String email) => _run(() => _authService.sendPasswordReset(email));
+
+  Future<String?> setNewPassword(String password) async {
+    final error = await _run(() => _authService.updatePassword(password));
+    if (error == null) {
+      _needsNewPassword = false;
+      notifyListeners();
+    }
+    return error;
+  }
+
+  /// Keep the current password (closes the "new password" screen).
+  void skipNewPassword() {
+    _needsNewPassword = false;
     notifyListeners();
   }
 
@@ -68,6 +108,7 @@ class AuthProvider extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    _needsNewPassword = false;
     try {
       await _authService.signOut();
     } catch (_) {
