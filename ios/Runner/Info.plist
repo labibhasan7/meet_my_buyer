@@ -69,7 +69,9 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connects to the MeetMyProduct server on your network during development.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose photos to send to sellers in chat.</string>
+	<string>Choose photos to send to sellers in chat or to search for products.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of a product to search for it.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Your location is used once to find your district, so nearby sellers can be shown first. Only the district is saved.</string>
 	<key>NSAppTransportSecurity</key>

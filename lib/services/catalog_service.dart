@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:meet_my_app_buyer/core/api/api_client.dart';
 import 'package:meet_my_app_buyer/models/product.dart';
 import 'package:meet_my_app_buyer/models/store.dart';
@@ -18,6 +20,7 @@ class CatalogService {
     String? query,
     String? category,
     bool forYou = false,
+    List<String>? anyOf,
   }) async {
     final body = await _client.get('/products', query: {
       if (forYou) 'feed': 'for_you',
@@ -26,11 +29,24 @@ class CatalogService {
       'seller_id': ?sellerId,
       if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
       'category': ?category,
+      if (anyOf != null && anyOf.isNotEmpty) 'q_any': anyOf.join('|'),
     });
     return (body as List)
         .whereType<Map>()
         .map((m) => Product.fromJson(Map<String, dynamic>.from(m)))
         .toList();
+  }
+
+  /// Search by photo: the backend asks Gemini what product the photo shows.
+  /// List the matches with [listProducts] `anyOf: result.keywords`. Public.
+  Future<PhotoSearchResult> describePhoto(XFile photo) async {
+    final bytes = await photo.readAsBytes();
+    final name = photo.name.isNotEmpty ? photo.name : 'photo.jpg';
+    final body = await _client.postFile(
+      '/products/image-search',
+      http.MultipartFile.fromBytes('file', bytes, filename: name),
+    );
+    return PhotoSearchResult.fromJson(Map<String, dynamic>.from(body as Map));
   }
 
   /// Public (no login needed).
@@ -76,4 +92,24 @@ class CatalogService {
     final body = await _client.get('/sellers/$sellerId');
     return Store.fromJson(Map<String, dynamic>.from(body as Map));
   }
+}
+
+/// What the backend recognised in a search photo.
+class PhotoSearchResult {
+  /// e.g. "Leather wallet".
+  final String label;
+
+  /// Terms a product name may contain, most specific first.
+  final List<String> keywords;
+
+  /// Best matching marketplace category, if any.
+  final String? category;
+
+  const PhotoSearchResult({required this.label, required this.keywords, this.category});
+
+  factory PhotoSearchResult.fromJson(Map<String, dynamic> json) => PhotoSearchResult(
+        label: (json['label'] as String? ?? '').trim(),
+        keywords: (json['keywords'] as List? ?? const []).whereType<String>().toList(),
+        category: json['category'] as String?,
+      );
 }
