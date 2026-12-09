@@ -13,6 +13,7 @@ import 'package:meet_my_app_buyer/theme/app_theme.dart';
 import 'package:meet_my_app_buyer/screens/notifications_screen.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/paged_product_grid.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/paged_store_list.dart';
+import 'package:meet_my_app_buyer/widgets/catalog/photo_search_button.dart';
 import 'package:meet_my_app_buyer/widgets/catalog/promo_slider.dart';
 
 /// Marketplace home: search, promo slider, and three tabs — Products (with
@@ -153,14 +154,27 @@ class _Header extends StatelessWidget {
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => const SearchResultsScreen(autofocus: true)),
                     ),
-                    child: const SizedBox(
+                    child: SizedBox(
                       height: 44,
                       child: Row(
                         children: [
-                          SizedBox(width: 12),
-                          Icon(Icons.search, color: Color(0xFF80868B), size: 20),
-                          SizedBox(width: 8),
-                          Text('Search products', style: TextStyle(color: Color(0xFF80868B), fontSize: 14)),
+                          const SizedBox(width: 12),
+                          const Icon(Icons.search, color: Color(0xFF80868B), size: 20),
+                          const SizedBox(width: 8),
+                          const Expanded(
+                            child: Text('Search products', style: TextStyle(color: Color(0xFF80868B), fontSize: 14)),
+                          ),
+                          PhotoSearchButton(
+                            color: const Color(0xFF5F6368),
+                            onPressed: () async {
+                              final photo = await pickSearchPhoto(context);
+                              if (photo == null || !context.mounted) return;
+                              Navigator.of(context).push(
+                                MaterialPageRoute(builder: (_) => SearchResultsScreen(photo: photo)),
+                              );
+                            },
+                          ),
+                          const SizedBox(width: 2),
                         ],
                       ),
                     ),
